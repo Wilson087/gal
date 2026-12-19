@@ -40,10 +40,10 @@ _MENU_ITEMS: list[tuple[str, str]] = [
 
 # ── 颜色常量 ────────────────────────────────────────────────
 
-_COLOR_BTN_NORMAL = (20, 20, 40)
-_COLOR_BTN_HOVER = (100, 120, 200)
-_COLOR_BTN_SELECTED = (80, 140, 220)
-_COLOR_ACCENT = (180, 200, 255)
+_COLOR_BTN_NORMAL = (21, 32, 49)
+_COLOR_BTN_HOVER = (44, 90, 104)
+_COLOR_BTN_SELECTED = (35, 105, 111)
+_COLOR_ACCENT = (115, 223, 208)
 _ALPHA_BTN = 200
 _ALPHA_HIGHLIGHT = 230
 
@@ -85,6 +85,7 @@ class MainMenu:
         self._buttons: list[_Button] = []
 
         # pyglet 对象
+        self._overlay_opacity = 140
         self._overlay: pyglet.shapes.Rectangle | None = None
         self._title_label: pyglet.text.Label | None = None
         self._subtitle_label: pyglet.text.Label | None = None
@@ -131,8 +132,9 @@ class MainMenu:
 
     def set_overlay_opacity(self, value: float) -> None:
         """设置背景遮罩透明度。value 范围 [0.0, 1.0]。"""
+        self._overlay_opacity = int(value * 255)
         if self._overlay is not None:
-            self._overlay.opacity = int(value * 255)
+            self._overlay.opacity = self._overlay_opacity
 
     def draw(self) -> None:
         """空 —— Batch 自动绘制。"""
@@ -186,7 +188,7 @@ class MainMenu:
         """构建标题文字 + 按钮。"""
         self._delete_ui()
 
-        cx = self._width // 2
+        cx = _pctx(22, self._width)
 
         # ── 背景遮罩（让文字更清晰） ──────────────────────
         self._overlay = pyglet.shapes.Rectangle(
@@ -194,12 +196,12 @@ class MainMenu:
             color=(0, 0, 0),
             batch=self._batch, group=self._group,
         )
-        self._overlay.opacity = 140
+        self._overlay.opacity = self._overlay_opacity
 
         # ── 标题 ──────────────────────────────────────────
         self._title_label = pyglet.text.Label(
             "Visual Novel Engine",
-            font_name=self._font_name, font_size=48,
+            font_name=self._font_name, font_size=34,
             x=cx, y=_pcty(82, self._height),
             color=(255, 255, 255, 255),
             anchor_x="center", anchor_y="center",
@@ -207,7 +209,7 @@ class MainMenu:
         )
         self._subtitle_label = pyglet.text.Label(
             "— 春 日 野 穹 —",
-            font_name=self._font_name, font_size=24,
+            font_name=self._font_name, font_size=17,
             x=cx, y=_pcty(75, self._height),
             color=(200, 200, 220, 255),
             anchor_x="center", anchor_y="center",
@@ -220,7 +222,7 @@ class MainMenu:
         btn_h = 48
         spacing = 8
         start_y = _pcty(63, self._height) - btn_h
-        btn_x = _pctx(39, self._width)
+        btn_x = cx - btn_w // 2
 
         for i, (text, _tag) in enumerate(_MENU_ITEMS):
             by = start_y - i * (btn_h + spacing)
@@ -244,10 +246,10 @@ class MainMenu:
 
             # 按钮文字
             lbl = pyglet.text.Label(
-                text, font_name=self._font_name, font_size=22,
-                x=btn_x + btn_w // 2, y=by + btn_h // 2,
+                text, font_name=self._font_name, font_size=17,
+                x=btn_x + 26, y=by + btn_h // 2,
                 color=(255, 255, 255, 255),
-                anchor_x="center", anchor_y="center",
+                anchor_x="left", anchor_y="center",
                 batch=self._batch, group=self._group,
             )
 

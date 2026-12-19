@@ -22,11 +22,13 @@ Game — 引擎中枢
 from __future__ import annotations
 
 import logging
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 
 import pyglet
 
 from config import AppConfig
+from systems.preferences import Preferences
 from .events import EventBus, Event, GameState
 
 
@@ -224,6 +226,9 @@ class Game:
             self.ui_manager.settings.set_on_hide_callback(
                 self._show_main_menu
             )
+            self.ui_manager.settings.apply_preferences(
+                Preferences(Path(self.config.save_path) / "preferences.json")
+            )
         self._show_main_menu()
 
     # ── 游戏循环 — 状态分发 ────────────────────────────────
@@ -275,6 +280,12 @@ class Game:
             True 表示 ESC 已被消费（鉴赏模式返回），
             False 表示应由 GameWindow 处理（关闭窗口）。
         """
+        if self.ui_manager.settings.visible:
+            self.ui_manager.settings.hide()
+            return True
+        if self.ui_manager.backlog.visible:
+            self.ui_manager.backlog.hide()
+            return True
         if self._state in (GameState.CG_GALLERY, GameState.MUSIC_ROOM,
                             GameState.CHARACTER_VIEWER):
             self._return_to_previous()
@@ -356,17 +367,30 @@ class Game:
         speaker = str(kwargs.get("speaker", ""))
         text = str(kwargs.get("text", ""))
         voice = kwargs.get("voice")
+        self.audio.stop_voice()
+        if voice:
+            self._play_clip("voice", voice)
         self.ui_manager.dialog.show_text(speaker, text, voice)
+
+    def _play_clip(self, channel: Literal["voice", "se"], name: str) -> None:
+        for ext in ("", ".ogg", ".wav", ".mp3"):
+            source = self.resource_manager.get_audio(f"{channel}/{name}{ext}")
+            if source is not None:
+                if channel == "voice":
+                    self.audio.play_voice(source)
+                else:
+                    self.audio.play_se(source)
+                return
 
     def _on_bgm(self, **kwargs: Any) -> None:
         """BGM 事件：加载并播放。"""
         track = str(kwargs.get("track", ""))
         if not track or self.audio is None or self.resource_manager is None:
             return
-        for path in (f"bgm/{track}.ogg", f"bgm/{track}.mp3", f"audio/{track}.ogg"):
-            source = self.resource_manager.get_audio(path)
+        for path in (f"bgm/{track}.ogg", f"bgm/{track}.mp3", f"bgm/{track}.wav", f"audio/{track}.ogg"):
+            source = self.resource_manager.open_music(path)
             if source is not None:
-                self.audio.play_bgm(source, volume=0.7)
+                self.audio.play_bgm(source, volume=0.7, crossfade=0.5)
                 return
         logger.debug("BGM 未找到: %s", track)
 
@@ -420,6 +444,8 @@ class Game:
 
     def _on_key(self, **kwargs: Any) -> None:
         """键盘事件回调（订阅 KEY_PRESS）。ESC 由 GameWindow.handle_escape 处理。"""
+        if self.ui_manager.settings.visible:
+            return
         symbol = int(kwargs.get("symbol", 0))
         if self._state == GameState.TITLE and self.main_menu is not None:
             self.main_menu.handle_key(symbol)
@@ -462,6 +488,7 @@ class Game:
         """主菜单选择回调（订阅 "menu_select"）—— 按 tag 执行状态转换。"""
         tag = kwargs.get("tag", "")
 
+        self._play_clip("se", "click")
         if tag == "new_game":
             self._start_new_game()
         elif tag == "load_game":
@@ -550,6 +577,7 @@ class Game:
         if self.script_executor is not None and self.script_executor.running:
             self.script_executor.running = False
         if self.audio is not None:
+            self.audio.stop_voice()
             self.audio.stop_bgm(fade_out=1.0)
         self._hide_all_galleries()
         if self.layers is not None:
@@ -640,7 +668,9 @@ class Game:
         """释放所有子系统资源。"""
         logger.info("引擎关闭中...")
         if self.audio is not None:
-            self.audio.stop_bgm(fade_out=0.0)
+            self.audio.shutdown()
+        if self.ui_manager.settings.visible:
+            self.ui_manager.settings.preferences.save()
         if self.resource_manager is not None:
             self.resource_manager.shutdown()
         self.events.clear()

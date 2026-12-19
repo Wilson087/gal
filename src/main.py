@@ -59,6 +59,7 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
 
         self._app_config: AppConfig = config
         self._game: Game = Game(config)
+        self.on_resize(self.width, self.height)
 
         # 初始化所有子系统
         self._game.init_subsystems(window=self)
@@ -98,7 +99,7 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
         - 其余按键: 转发到 EventBus，由 UI 等子系统消费。
         """
         if symbol == key.F11:
-            self.set_fullscreen(not self.fullscreen)
+            self._game.ui_manager.settings.toggle_fullscreen()
             logger.info(
                 "Fullscreen toggled: %s",
                 "ON" if self.fullscreen else "OFF",
@@ -118,12 +119,13 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
     ) -> None:
         """鼠标点击 — 左键转发到 Game.on_click。"""
         if button == mouse.LEFT:
-            self._game.on_click(x, y)
+            self._game.on_click(*self._logical_point(x, y))
 
     def on_mouse_scroll(
         self, x: int, y: int, scroll_x: float, scroll_y: float
     ) -> None:
         """鼠标滚轮 — 转发到 EventBus。"""
+        x, y = self._logical_point(x, y)
         self._game.events.emit(
             "scroll", x=x, y=y, scroll_x=scroll_x, scroll_y=scroll_y
         )
@@ -132,20 +134,20 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
         self, x: int, y: int, dx: int, dy: int
     ) -> None:
         """鼠标移动 — 按状态分发，不走 EventBus 避免每帧广播。"""
-        self._game.handle_mouse_motion(x, y)
+        self._game.handle_mouse_motion(*self._logical_point(x, y))
 
     def on_mouse_drag(
         self, x: int, y: int, dx: int, dy: int,
         buttons: int, modifiers: int,
     ) -> None:
         """鼠标拖动 — 按状态分发（用于设置面板滑块）。"""
-        self._game.handle_mouse_drag(x, y, buttons, modifiers)
+        self._game.handle_mouse_drag(*self._logical_point(x, y), buttons, modifiers)
 
     def on_mouse_release(
         self, x: int, y: int, button: int, modifiers: int
     ) -> None:
         """鼠标释放 — 按状态分发（结束滑块拖动）。"""
-        self._game.handle_mouse_release(x, y)
+        self._game.handle_mouse_release(*self._logical_point(x, y))
 
     # ── 焦点 ──────────────────────────────────────────────
 
@@ -159,7 +161,22 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
     def on_resize(self, width: int, height: int) -> None:
         """窗口缩放 — 通知子系统。"""
         super().on_resize(width, height)
+        if not hasattr(self, "_game") or not width or not height:
+            return
+        # 逻辑画布保持设计分辨率，宽高比不符时居中留边。
+        w, h = self._app_config.width, self._app_config.height
+        scale = min(width / w, height / h)
+        self._canvas_scale = scale
+        self._canvas_origin = ((width - w * scale) / 2, (height - h * scale) / 2)
+        left, bottom = (-offset / scale for offset in self._canvas_origin)
+        self.projection = pyglet.math.Mat4.orthogonal_projection(
+            left, left + width / scale, bottom, bottom + height / scale, -8192, 8192
+        )
         self._game.events.emit(Event.RESIZE, width=width, height=height)
+
+    def _logical_point(self, x: int, y: int) -> tuple[int, int]:
+        ox, oy = self._canvas_origin
+        return round((x - ox) / self._canvas_scale), round((y - oy) / self._canvas_scale)
 
     def on_close(self) -> None:
         """窗口关闭 — 释放资源并安全退出。"""

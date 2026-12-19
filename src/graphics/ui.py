@@ -25,6 +25,7 @@ UI Module — 对话框 / 选项菜单 / 对话回看 / 设置面板
 from __future__ import annotations
 
 import logging
+from functools import partial
 from abc import ABC, abstractmethod
 from typing import Any, Callable
 
@@ -35,6 +36,7 @@ import pyglet.window
 from pyglet.graphics import Batch, Group
 
 from core.events import Event, EventBus
+from systems.preferences import Preferences
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +143,7 @@ class DialogBox(UIElement):
         Args:
             name: 说话人姓名（空字符串表示旁白）。
             text: 对话文本。
-            voice: 语音文件名（保留参数，当前不播放）。
+            voice: 语音文件名（由 Game 调度播放）。
         """
         # 保存上一条到历史
         if self._full_text:
@@ -310,7 +312,7 @@ class ChoiceMenu(UIElement):
     """
 
     # 颜色常量
-    _COLOR_NORMAL = (60, 60, 80)
+    _COLOR_NORMAL = (41, 83, 96)
     _COLOR_HOVER = (100, 120, 180)
     _COLOR_SELECTED = (80, 140, 200)
     _ALPHA_NORMAL = 200
@@ -710,16 +712,16 @@ class _Slider:
 
 
 class SettingsPanel(UIElement):
-    """设置面板 — 4 个滑块 + 全屏切换按钮。
+    """设置面板 — 6 个滑块 + 全屏切换按钮。
 
     模态面板，显示时阻塞其他 UI。构造时注入 AudioManager 和 Window
     以实时调整音量和全屏。
     """
 
-    _PANEL_COLOR = (30, 30, 50)
-    _PANEL_ALPHA = 230
-    _BUTTON_COLOR = (60, 60, 80)
-    _BUTTON_ALPHA = 200
+    _PANEL_COLOR = (21, 32, 49)
+    _PANEL_ALPHA = 247
+    _BUTTON_COLOR = (41, 83, 96)
+    _BUTTON_ALPHA = 245
 
     def __init__(
         self,
@@ -744,6 +746,9 @@ class SettingsPanel(UIElement):
 
         self._panel_bg: pyglet.shapes.Rectangle | None = None
         self._title_label: pyglet.text.Label | None = None
+        self.preferences = Preferences()
+        self._close_pos = (0, 0)
+        self._close_hint: pyglet.text.Label | None = None
         self._sliders: dict[str, _Slider] = {}
         self._dragging_slider: str | None = None
 
@@ -776,6 +781,7 @@ class SettingsPanel(UIElement):
     def hide(self) -> None:
         """隐藏设置面板。"""
         self._visible = False
+        self.preferences.save()
         self._dragging_slider = None
         self._delete_objects()
         if self._on_hide_callback is not None:
@@ -790,11 +796,16 @@ class SettingsPanel(UIElement):
         Returns:
             True 表示事件已消费。
         """
+        if self._close_hint is not None:
+            right, center = self._close_pos
+            if right - 100 <= x <= right + 10 and abs(y - center) <= 20:
+                self.hide()
+                return True
         # 1. 全屏按钮
         if self._fullscreen_btn_rect is not None:
             r = self._fullscreen_btn_rect
             if r.x <= x <= r.x + r.width and r.y <= y <= r.y + r.height:
-                self._toggle_fullscreen()
+                self.toggle_fullscreen()
                 return True
 
         # 2. 滑块拖动柄
@@ -859,36 +870,22 @@ class SettingsPanel(UIElement):
             batch=self._batch, group=self._group,
         )
 
+        self._close_pos = (px + pw - 32, py + ph - pct_y(5, self._height))
+        self._close_hint = pyglet.text.Label(
+            "Esc  返回", font_name=self._font_name, font_size=13,
+            x=self._close_pos[0], y=self._close_pos[1],
+            anchor_x="right", anchor_y="center", color=(160, 224, 215, 255),
+            batch=self._batch, group=self._group,
+        )
         # 滑块
-        slider_defs = [
-            ("BGM 音量", "bgm", 0.0, 1.0, 0.8,
-             lambda v: self._audio.set_volume("bgm", v) if self._audio else None),
-            ("语音音量", "voice", 0.0, 1.0, 1.0,
-             lambda v: self._audio.set_volume("voice", v) if self._audio else None),
-            ("SE 音量", "se", 0.0, 1.0, 0.6,
-             lambda v: self._audio.set_volume("se", v) if self._audio else None),
-            ("文本速度", "speed", 10.0, 200.0, 60.0,
-             lambda v: self._on_text_speed_change(v) if self._on_text_speed_change else None),
-            ("菜单遮罩", "overlay", 0.0, 1.0, 0.55,
-             lambda v: self._on_overlay_change(v) if self._on_overlay_change else None),
-        ]
-
-        slider_start_y = py + ph - pct_y(15, self._height)
-        slider_spacing = pct_y(11, self._height)
-
-        for i, (label_text, key, mn, mx, default, cb) in enumerate(slider_defs):
-            # 从 audio_manager 读取当前值（如果有）
-            current = default
-            if self._audio and hasattr(self._audio, "_volumes") and key in ("bgm", "voice", "se"):
-                vol = self._audio._volumes.get(key)
-                if vol is not None:
-                    current = vol
-            elif key == "speed":
-                current = default  # 由 DialogBox 提供初始值
-
-            sy = slider_start_y - i * slider_spacing
+        labels = {"master": "主音量", "bgm": "背景音乐", "voice": "角色语音",
+                  "se": "音效", "speed": "文本速度", "overlay": "菜单遮罩"}
+        for i, (key, label) in enumerate(labels.items()):
+            mn, mx = (10.0, 200.0) if key == "speed" else (0.0, 1.0)
+            sy = py + ph - pct_y(14 + i * 8.5, self._height)
             self._sliders[key] = self._build_slider(
-                label_text, px, sy, pw, mn, mx, current, cb,
+                label, px, sy, pw, mn, mx, self.preferences.values[key],
+                partial(self._change, key),
             )
 
         # 全屏按钮
@@ -923,8 +920,8 @@ class SettingsPanel(UIElement):
         label_x = px + pct_x(5, pw)
         bar_x = px + pct_x(28, pw)
         bar_w = int(pw * 0.45)
-        bar_h = 8
-        handle_w = 16
+        bar_h = 5
+        handle_w = 12
         handle_h = 24
 
         lbl = pyglet.text.Label(
@@ -945,7 +942,7 @@ class SettingsPanel(UIElement):
         handle_y = sy + (bar_h - handle_h) // 2
         handle = pyglet.shapes.Rectangle(
             x=handle_x, y=handle_y, width=handle_w, height=handle_h,
-            color=(160, 180, 220), batch=self._batch, group=self._group,
+            color=(115, 223, 208), batch=self._batch, group=self._group,
         )
 
         val_x = bar_x + bar_w + pct_x(2, pw)
@@ -967,9 +964,29 @@ class SettingsPanel(UIElement):
         slider._update_label()
         return slider
 
-    def _toggle_fullscreen(self) -> None:
+    def apply_preferences(self, preferences: Preferences) -> None:
+        self.preferences = preferences
+        for key, value in preferences.values.items():
+            self._change(key, value)
+        if self._window is not None and self._window.fullscreen != preferences.fullscreen:
+            self._window.set_fullscreen(preferences.fullscreen)
+
+    def _change(self, key: str, value: float) -> None:
+        self.preferences.values[key] = value
+        if key == "speed":
+            if self._on_text_speed_change:
+                self._on_text_speed_change(value)
+        elif key == "overlay":
+            if self._on_overlay_change:
+                self._on_overlay_change(value)
+        elif self._audio is not None:
+            self._audio.set_volume(key, value)
+
+    def toggle_fullscreen(self) -> None:
         if self._window is not None:
             self._window.set_fullscreen(not self._window.fullscreen)
+            self.preferences.fullscreen = self._window.fullscreen
+            self.preferences.save()
             if self._fullscreen_btn_label:
                 self._fullscreen_btn_label.text = (
                     "全屏: 开" if self._window.fullscreen else "全屏: 关"
@@ -980,12 +997,13 @@ class SettingsPanel(UIElement):
             slider.delete()
         self._sliders.clear()
         for obj in (
-            self._panel_bg, self._title_label,
+            self._panel_bg, self._title_label, self._close_hint,
             self._fullscreen_btn_rect, self._fullscreen_btn_label,
         ):
             if obj is not None:
                 obj.delete()
         self._panel_bg = None
+        self._close_hint = None
         self._title_label = None
         self._fullscreen_btn_rect = None
         self._fullscreen_btn_label = None
@@ -1114,6 +1132,9 @@ class UIManager:
             if self.settings.visible:
                 self.settings.hide()
                 return
+            return
+
+        if self.settings.visible:
             return
 
         # Backlog: 对话可见时 ↑ 打开回看

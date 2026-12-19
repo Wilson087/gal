@@ -316,6 +316,32 @@ class TestBacklogViewer(_UIBase):
 class TestSettingsPanel(_UIBase):
     """SettingsPanel 滑块、全屏按钮测试。"""
 
+    def test_settings_roundtrip(self) -> None:
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from systems.preferences import Preferences
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "preferences.json"
+            audio = self._mock_audio
+            panel = SettingsPanel(self._mock_batch, self._mock_group, 1280, 720,
+                                  audio_manager=audio)
+            panel.apply_preferences(Preferences(path))
+            panel.show()
+            panel._sliders["speed"].set_value(110)
+            panel._sliders["overlay"].set_value(0.25)
+            panel._sliders["master"].set_value(0)
+            panel.hide()
+            panel.apply_preferences(Preferences(path))
+            panel.show()
+            self.assertEqual(panel._sliders["speed"].current, 110)
+            self.assertEqual(panel._sliders["overlay"].current, 0.25)
+            audio.set_volume.assert_any_call("master", 0.0)
+            path.write_text('{"speed":-3,"bgm":true}', encoding="utf-8")
+            prefs = Preferences(path)
+            self.assertEqual(prefs.values["speed"], 60)
+            self.assertEqual(prefs.values["bgm"], 1)
+
     def test_settings_click_outside(self) -> None:
         panel = SettingsPanel(
             self._mock_batch, self._mock_group, 1280, 720,
