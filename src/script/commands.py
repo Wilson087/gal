@@ -58,6 +58,19 @@ class BGMCommand(Command):
         return f"BGMCommand({self.track!r})"
 
 
+class SoundCommand(Command):
+    """播放一次音效，不中断背景音乐。"""
+
+    blocking = False
+
+    def __init__(self, clip: str) -> None:
+        self.clip = clip
+
+    def execute(self, game: Game) -> Generator[None, None, None]:
+        game.events.emit("audio:se", clip=self.clip)
+        yield
+
+
 class ShowCommand(Command):
     """显示角色立绘。"""
 

@@ -18,6 +18,7 @@ from pyglet.window import mouse
 from config import AppConfig
 from core.events import Event
 from core.game import Game
+from graphics.typography import resize_text
 
 logger = logging.getLogger("v2.5")
 
@@ -109,10 +110,24 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
             if not self._game.handle_escape():
                 logger.info("ESC pressed — exiting")
                 self.on_close()
+        elif self._game.story_menu.mode:
+            return
+        elif symbol in (key.LCTRL, key.RCTRL):
+            ui = self._game.ui_manager
+            if ui.dialog.visible and not (ui.settings.visible or ui.backlog.visible or ui.choice.visible):
+                self._game.fast_forward = True
+                ui.dialog.auto = False
+                ui.dialog.hover_tool(-1)
+        elif symbol in (key.F5, key.F9):
+            self._game.open_story_menu("save" if symbol == key.F5 else "load")
         else:
             self._game.events.emit(
                 Event.KEY_PRESS, symbol=symbol, modifiers=modifiers
             )
+
+    def on_key_release(self, symbol: int, modifiers: int) -> None:
+        if symbol in (key.LCTRL, key.RCTRL):
+            self._game.fast_forward = False
 
     def on_mouse_press(
         self, x: int, y: int, button: int, modifiers: int
@@ -125,6 +140,8 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
         self, x: int, y: int, scroll_x: float, scroll_y: float
     ) -> None:
         """鼠标滚轮 — 转发到 EventBus。"""
+        if self._game.story_menu.mode:
+            return
         x, y = self._logical_point(x, y)
         self._game.events.emit(
             "scroll", x=x, y=y, scroll_x=scroll_x, scroll_y=scroll_y
@@ -153,6 +170,7 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
 
     def on_deactivate(self) -> None:
         """窗口失去焦点 — 暂停游戏逻辑。"""
+        self._game.fast_forward = False
         self._game.paused = True
         logger.debug("Window deactivated — game paused")
 
@@ -166,6 +184,9 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
         # 逻辑画布保持设计分辨率，宽高比不符时居中留边。
         w, h = self._app_config.width, self._app_config.height
         scale = min(width / w, height / h)
+        fw, fh = self.get_framebuffer_size()
+        pyglet.gl.glViewport(0, 0, max(1, fw), max(1, fh))
+        resize_text(min(fw / w, fh / h))
         self._canvas_scale = scale
         self._canvas_origin = ((width - w * scale) / 2, (height - h * scale) / 2)
         left, bottom = (-offset / scale for offset in self._canvas_origin)
@@ -173,6 +194,10 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
             left, left + width / scale, bottom, bottom + height / scale, -8192, 8192
         )
         self._game.events.emit(Event.RESIZE, width=width, height=height)
+
+    def on_scale(self, scale: float, dpi: int) -> None:
+        """移动到不同缩放比例的显示器时也更新字形。"""
+        self.on_resize(*self.get_size())
 
     def _logical_point(self, x: int, y: int) -> tuple[int, int]:
         ox, oy = self._canvas_origin

@@ -28,6 +28,7 @@ from .commands import (
     LabelCommand,
     SceneCommand,
     ShowCommand,
+    SoundCommand,
 )
 from . import script_debug
 
@@ -43,7 +44,7 @@ class _Debugger(Protocol):
 
 
 
-def parse(filepath: str) -> tuple[list[Command], _Debugger]:
+def parse(filepath: str, *, debug: bool = True) -> tuple[list[Command], _Debugger]:
     """解析 .ws 脚本文件，返回命令列表。
 
     Args:
@@ -59,6 +60,8 @@ def parse(filepath: str) -> tuple[list[Command], _Debugger]:
         with open(filepath, "r", encoding="utf-8") as f:
             p = Parser(f)
             cmds = [*p.parse()]
+            if not debug:
+                return cmds, script_debug.DummyDebugger()
             try:
                 d = p.debug_builder.debugger()
             except Exception:
@@ -766,6 +769,13 @@ class Parser:
                         match t.value:
                             case "scene":
                                 yield self._scene()
+                            case "se":
+                                command = self._lexer.next()
+                                clip = self._get_token(self._is_literal, self._err("缺少音效文件名"))
+                                self.debug_builder.append_command(
+                                    script_debug.Command(clip.value, c_l=command.location, p_l=clip.location)
+                                )
+                                yield SoundCommand(clip.value)
                             case "bgm":
                                 yield self._bgm()
                             case "show":

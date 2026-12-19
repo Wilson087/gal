@@ -32,6 +32,7 @@ class ScriptExecutor:
     def __init__(self, game: Any) -> None:
         self._game: Any = game
         self._commands: list[Command] = []
+        self.filepath = ""
         self._pc: int = 0
         self._labels: dict[str, int] = {}
         self._current: Generator[None, None, None] | None = None
@@ -57,7 +58,10 @@ class ScriptExecutor:
         """
         if self.running:
             logger.warning("加载新脚本时将中止正在执行的脚本: %s", filepath)
-        self._commands, self._debugger = parse(filepath)
+        # 发布模式只运行剧本指令，调试字节码由 AppConfig.debug 显式开启。
+        self._commands, self._debugger = parse(filepath, debug=self._game.config.debug is True)
+        self.filepath = filepath
+        self._waiting_choice = False
         self._labels.clear()
         self._pc = 0
         self.running = False
@@ -80,10 +84,35 @@ class ScriptExecutor:
         self.running = True
         self._current = None
         self._waiting_dialogue = False
+        self._waiting_choice = False
         self._debugger(self._flags)
         logger.debug("脚本开始执行")
 
     # ── 每帧驱动 ──────────────────────────────────────────
+
+    @property
+    def waiting_choice(self) -> bool:
+        return self._waiting_choice
+
+    @property
+    def checkpoint(self) -> int | None:
+        if self.running and (self._waiting_dialogue or self._waiting_choice):
+            return self._pc
+        return None
+
+    def can_resume(self, index: int) -> bool:
+        return 0 <= index < len(self._commands) and isinstance(
+            self._commands[index], (DialogueCommand, ChoiceCommand))
+
+    def resume_at(self, index: int, flags: dict[str, bool]) -> None:
+        if not self.can_resume(index):
+            raise ValueError("存档位置不是对白或选项")
+        self._flags.update(flags)
+        self.start()
+        self._pc = index
+        # 生成器无法从任意位置恢复，读档后仅继续普通剧本执行。
+        from .script_debug import DummyDebugger
+        self._debugger = DummyDebugger()
 
     def update(self) -> None:
         """每帧调用，推进非阻塞指令，驱动当前协程。

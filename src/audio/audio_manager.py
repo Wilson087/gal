@@ -138,6 +138,13 @@ class AudioManager:
         except Exception:
             logger.error("BGM 播放失败", exc_info=True)
 
+    def music_progress(self) -> float | None:
+        player = self._bgm_player
+        if player is None or player.source is None:
+            return None
+        duration = player.source.duration
+        return min(1.0, player.time / duration) if duration else 0.0
+
     def stop_bgm(self, fade_out: float = 0.0) -> None:
         """停止 BGM，可选淡出。
 

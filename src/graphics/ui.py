@@ -27,6 +27,7 @@ from __future__ import annotations
 import logging
 from functools import partial
 from math import sin
+from .typography import label as make_label
 from .spring import INK, MUTED, SEA, PINK, PAPER, WHITE, enter, approach, tint
 from abc import ABC, abstractmethod
 from typing import Any, Callable
@@ -124,6 +125,7 @@ class DialogBox(UIElement):
         self._box: pyglet.shapes.RoundedRectangle | None = None
         self._badge: pyglet.shapes.RoundedRectangle | None = None
         self._tools: list[pyglet.text.Label] = []
+        self._shortcuts: list[pyglet.text.Label] = []
         self._age = self._fraction = 0.0
         self.auto = False
         self._auto_time = 0.0
@@ -244,6 +246,12 @@ class DialogBox(UIElement):
         """返回对话历史副本（供 BacklogViewer 使用）。"""
         return list(self._history)
 
+    def history_with_current(self) -> list[dict[str, str]]:
+        entries = self.get_history()
+        if self._full_text:
+            entries.append({"speaker": self._current_speaker, "text": self._full_text})
+        return entries
+
     def set_speed(self, chars_per_second: float) -> None:
         """动态调整打字速度。"""
         self._chars_per_second = chars_per_second
@@ -252,6 +260,8 @@ class DialogBox(UIElement):
         """显示对话框（无操作 —— 由 show_text 控制可见性）。"""
         self._visible = True
         self._ensure_objects()
+        if self._finished:
+            self.finish()
 
     def hide(self) -> None:
         """隐藏对话框并清理 pyglet 对象。"""
@@ -287,25 +297,40 @@ class DialogBox(UIElement):
         self._badge = pyglet.shapes.RoundedRectangle(
             x=x + 30, y=166, width=184, height=43, radius=21,
             color=PINK, batch=self._batch, group=front)
-        self._name_label = pyglet.text.Label(
+        self._name_label = make_label(
             self._current_speaker or "旁 白", font_name=self._font_name, font_size=16,
             weight="bold", x=x + 122, y=188, anchor_x="center", anchor_y="center",
             color=(*WHITE, 255), batch=self._batch, group=text)
-        self._text_label = pyglet.text.Label(
+        self._text_label = make_label(
             self._full_text[:self._visible_chars], font_name=self._font_name, font_size=18,
             x=x + 48, y=149, anchor_y="top", color=(*INK, 255),
             width=w - 2 * x - 96, multiline=True, batch=self._batch, group=text)
-        self._indicator = pyglet.text.Label(
+        self._indicator = make_label(
             "", font_name=self._font_name, font_size=14, x=w-x-42, y=53,
             color=(*PINK, 255), anchor_x="center", batch=self._batch, group=text)
         for index, title in enumerate(("自动", "回看", "设置", "隐藏")):
-            self._tools.append(pyglet.text.Label(
+            self._tools.append(make_label(
                 title, font_name=self._font_name, font_size=12, weight="bold",
                 x=w-x-343+index*76, y=55, anchor_x="center", anchor_y="center",
                 color=(*MUTED, 255), batch=self._batch, group=text))
+        for i, name in enumerate(("存档", "读档", "标题")):
+            self._shortcuts.append(make_label(
+                name, font_name=self._font_name, font_size=12, weight="bold",
+                x=x+66+i*76, y=55, anchor_x="center", anchor_y="center",
+                color=(*SEA, 255), batch=self._batch, group=text))
         self.hover_tool(-1)
 
+    def reset(self, history: list[dict[str, str]] | None = None) -> None:
+        self.conceal()
+        self.auto = False
+        self._full_text = ""
+        self._history = list(history or [])
+
     def tool_at(self, x: float, y: float) -> int:
+        delta = x - round(.055 * self._width) - 66
+        shortcut = round(delta / 76)
+        if 0 <= shortcut < 3 and abs(delta - shortcut*76) < 33 and 37 <= y <= 73:
+            return 4 + shortcut
         start = self._width - round(.055 * self._width) - 343
         i = round((x - start) / 76)
         if 0 <= i < len(self._tools) and abs(x-start-i*76) < 33 and 37 <= y <= 73:
@@ -313,6 +338,9 @@ class DialogBox(UIElement):
         return -1
 
     def hover_tool(self, index: int) -> None:
+        for i, item in enumerate(self._shortcuts):
+            item.color = (*(PINK if index == i+4 else SEA), 255)
+            item.y = 58 if index == i+4 else 55
         self._tool_hover = index
         for i, label in enumerate(self._tools):
             label.color = (*(PINK if index == i or (i == 0 and self.auto) else MUTED), 255)
@@ -325,11 +353,12 @@ class DialogBox(UIElement):
 
     def _delete_objects(self) -> None:
         for obj in (self._box, self._badge, self._name_label, self._text_label,
-                    self._indicator, *self._tools):
+                    self._indicator, *self._tools, *self._shortcuts):
             if obj is not None:
                 obj.delete()
         self._badge = None
         self._tools.clear()
+        self._shortcuts.clear()
         self._box = None
         self._name_label = None
         self._text_label = None
@@ -482,7 +511,7 @@ class ChoiceMenu(UIElement):
             )
             rect.opacity = 0
 
-            label = pyglet.text.Label(
+            label = make_label(
                 text, font_name=self._font_name, font_size=self._font_size,
                 x=start_x + btn_w // 2, y=by + btn_h // 2,
                 color=(255, 255, 255, 255),
@@ -602,7 +631,7 @@ class BacklogViewer(UIElement):
             0, 0, self._width, self._height, color=PAPER, batch=self._batch,
             group=Group(order=-1, parent=self._group))
         self._overlay.opacity = 245
-        self._header = pyglet.text.Label(
+        self._header = make_label(
             "对话回看   /   HISTORY" if self._entries else "对话回看   /   暂无历史记录",
             x=self._content_left, y=self._height - 54, font_name=self._font_name,
             font_size=19, weight="bold", color=(*PINK, 255), batch=self._batch, group=self._group)
@@ -622,12 +651,16 @@ class BacklogViewer(UIElement):
         # 内容区域从 content_top 向下排列
         y = self._content_top - line_h
 
-        for entry in reversed(self._entries):
+        # 复用一屏的文本对象，长篇读档后也不必创建几百个隐藏标签。
+        self._first_row = -1
+        visible_height = self._content_top - self._content_bottom
+        capacity = visible_height // line_h + 1
+        for entry in reversed(self._entries[-capacity:]):
             speaker = entry.get("speaker", "") or "旁白"
             text = entry.get("text", "")
 
             # 说话人标签
-            name_label = pyglet.text.Label(
+            name_label = make_label(
                 speaker, font_name=self._font_name, font_size=15, anchor_y="top",
                 x=self._content_left, y=y,
                 color=(*SEA, 255),
@@ -637,7 +670,7 @@ class BacklogViewer(UIElement):
 
             # 对话文本标签
             text_x = self._content_left + pct_x(15, self._width)
-            text_label = pyglet.text.Label(
+            text_label = make_label(
                 text, font_name=self._font_name, font_size=15, anchor_y="top",
                 x=text_x, y=y,
                 color=(*INK, 255), multiline=True,
@@ -649,7 +682,7 @@ class BacklogViewer(UIElement):
             y -= line_h
 
         # 计算可滚动范围
-        total_lines = len(self._entry_labels) // 2  # 每条对话有 2 个标签
+        total_lines = len(self._entries)
         total_height = max(0, total_lines * line_h)
         visible_height = self._content_top - self._content_bottom
         self._max_scroll = max(0.0, total_height - visible_height + line_h)
@@ -658,11 +691,18 @@ class BacklogViewer(UIElement):
     def _apply_scroll(self) -> None:
         """将滚动偏移应用到所有标签。"""
         line_h = 76
-        y_base = self._content_top - line_h + self._scroll_offset
+        first = int(self._scroll_offset // line_h)
+        y_base = self._content_top - line_h + self._scroll_offset % line_h
         for i, label in enumerate(self._entry_labels):
-            entry_idx = i // 2
-            label.y = y_base - entry_idx * line_h
-            label.visible = self._content_bottom <= label.y <= self._content_top
+            row = i // 2
+            index = len(self._entries) - 1 - first - row
+            y = y_base - row * line_h
+            if first != self._first_row and index >= 0:
+                item = self._entries[index]
+                label.text = (item.get("speaker") or "旁白") if i % 2 == 0 else item.get("text", "")
+            label.y = y
+            label.visible = index >= 0 and self._content_bottom <= y <= self._content_top
+        self._first_row = first
 
     def _delete_labels(self) -> None:
         for label in self._entry_labels:
@@ -920,7 +960,7 @@ class SettingsPanel(UIElement):
         )
         self._panel_bg.opacity = self._PANEL_ALPHA
 
-        self._title_label = pyglet.text.Label(
+        self._title_label = make_label(
             "系统设置   /   CONFIG", font_name=self._font_name, font_size=19, weight="bold",
             x=px + 38, y=py + ph - pct_y(6, self._height),
             color=(*PINK, 255),
@@ -929,7 +969,7 @@ class SettingsPanel(UIElement):
         )
 
         self._close_pos = (px + pw - 32, py + ph - pct_y(6, self._height))
-        self._close_hint = pyglet.text.Label(
+        self._close_hint = make_label(
             "Esc  返回", font_name=self._font_name, font_size=13,
             x=self._close_pos[0], y=self._close_pos[1],
             anchor_x="right", anchor_y="center", color=(*MUTED, 255),
@@ -964,7 +1004,7 @@ class SettingsPanel(UIElement):
         self._fullscreen_btn_rect.opacity = self._BUTTON_ALPHA
 
         fs_text = "全屏: 开" if (self._window and self._window.fullscreen) else "全屏: 关"
-        self._fullscreen_btn_label = pyglet.text.Label(
+        self._fullscreen_btn_label = make_label(
             fs_text, font_name=self._font_name, font_size=self._font_size,
             x=btn_x + btn_w // 2, y=btn_y + btn_h // 2,
             color=(255, 255, 255, 255),
@@ -986,7 +1026,7 @@ class SettingsPanel(UIElement):
         bar_h = 5
         handle_w = handle_h = 19
 
-        lbl = pyglet.text.Label(
+        lbl = make_label(
             label_text, font_name=self._font_name, font_size=self._font_size,
             x=label_x, y=sy + bar_h // 2,
             color=(*INK, 255),
@@ -1009,7 +1049,7 @@ class SettingsPanel(UIElement):
         )
 
         val_x = bar_x + bar_w + pct_x(6, pw)
-        val_lbl = pyglet.text.Label(
+        val_lbl = make_label(
             "", font_name=self._font_name, font_size=self._font_size,
             x=val_x, y=sy + bar_h // 2,
             color=(*SEA, 255),
@@ -1143,6 +1183,12 @@ class UIManager:
         elif self.dialog.visible:
             self.dialog.update(dt)
 
+    def reset_story(self, history: list[dict[str, str]] | None = None) -> None:
+        self._concealed = False
+        self.choice.hide()
+        self.backlog.hide()
+        self.dialog.reset(history)
+
     def restore_dialog(self) -> bool:
         if not self._concealed:
             return False
@@ -1152,11 +1198,11 @@ class UIManager:
 
     def handle_mouse_motion(self, x: float, y: float) -> None:
         """鼠标移动（由 GameWindow.on_mouse_motion 直接调用）。"""
-        if self.settings.visible:
+        if self.settings.visible or self.backlog.visible:
             return
         if self.choice.visible:
             self.choice.handle_mouse_motion(x, y)
-        elif self.dialog.visible and not self.backlog.visible:
+        if self.dialog.visible and not self.backlog.visible:
             self.dialog.hover_tool(self.dialog.tool_at(x, y))
 
     def handle_mouse_drag(self, x: float, y: float) -> None:
@@ -1185,12 +1231,11 @@ class UIManager:
             self.backlog.handle_click(x, y)
             return
 
-        # 3. Choice 可见时只路由给它
-        if self.choice.visible:
-            self.choice.handle_click(x, y)
-            return
-
+        # 3. 分支暂停正文，仍允许工具栏操作
         if self.restore_dialog():
+            return
+        if self.choice.visible and self.dialog.tool_at(x, y) < 0:
+            self.choice.handle_click(x, y)
             return
         if self.dialog.visible:
             tool = self.dialog.tool_at(x, y)
@@ -1199,9 +1244,11 @@ class UIManager:
                 self.dialog._auto_time = 0
                 self.dialog.hover_tool(tool)
             elif tool == 1:
-                self.backlog.show(self.dialog.get_history())
+                self.backlog.show(self.dialog.history_with_current())
             elif tool == 2:
                 self.settings.show()
+            elif tool >= 4:
+                self._event_bus.emit("story_menu", mode=("save", "load", "title")[tool-4])
             elif tool == 3:
                 self._concealed = True
                 self.dialog.conceal()
@@ -1229,6 +1276,8 @@ class UIManager:
             return
 
         if self.backlog.visible:
+            if symbol in (_key.UP, _key.DOWN):
+                self.backlog.handle_scroll(2 if symbol == _key.UP else -2)
             return
         if not self.choice.visible and symbol in (_key.SPACE, _key.ENTER):
             if not self.restore_dialog() and self.dialog.visible:
@@ -1236,7 +1285,7 @@ class UIManager:
             return
         # Backlog: 对话可见时 ↑ 打开回看
         if symbol == _key.UP and self.dialog.visible and not self.choice.visible:
-            self.backlog.show(self.dialog.get_history())
+            self.backlog.show(self.dialog.history_with_current())
             return
 
         # ChoiceMenu 键盘导航
@@ -1248,7 +1297,7 @@ class UIManager:
             elif symbol in (_key.ENTER, _key.SPACE):
                 # 确认当前选项 —— 获取选中项的位置并模拟点击
                 if self.choice._buttons:
-                    idx = self.choice._selected_index
+                    idx = max(0, self.choice._selected_index, self.choice._hover_index)
                     if 0 <= idx < len(self.choice._buttons):
                         rect, _ = self.choice._buttons[idx]
                         cx = rect.x + rect.width / 2
@@ -1257,9 +1306,9 @@ class UIManager:
 
     def _on_scroll(self, **kwargs: Any) -> None:
         dy = float(kwargs.get("scroll_y", 0))
-        if self.settings.visible or self.choice.visible:
+        if self.settings.visible:
             return
         if self.backlog.visible:
             self.backlog.handle_scroll(dy)
-        elif self.dialog.visible and dy > 0:
-            self.backlog.show(self.dialog.get_history())
+        elif self.dialog.visible and not self.choice.visible and dy > 0:
+            self.backlog.show(self.dialog.history_with_current())

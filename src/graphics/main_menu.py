@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from math import sin, cos, pi
+from .typography import label as make_label
 from .spring import INK, MUTED, SEA, PINK, WHITE, approach, enter, tint
 from typing import Any, TypedDict
 
@@ -24,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 _MENU_ITEMS: list[tuple[str, str]] = [
     ("开始游戏", "new_game"),
-    ("继续游戏", "load_game"),
+    ("读取存档", "load_game"),
     ("CG 画廊", "cg_gallery"),
     ("音乐欣赏", "music_room"),
     ("立绘鉴赏", "character_viewer"),
@@ -32,7 +33,7 @@ _MENU_ITEMS: list[tuple[str, str]] = [
     ("退出游戏", "quit"),
 ]
 
-_EN = ("START", "CONTINUE", "GALLERY", "MUSIC", "CHARACTER", "CONFIG", "EXIT")
+_EN = ("START", "LOAD", "GALLERY", "MUSIC", "CHARACTER", "CONFIG", "EXIT")
 _ICONS = ("\ue768", "\ue8e5", "\ueb9f", "\ue8d6", "\ue77b", "\ue713", "\ue7e8")
 
 
@@ -230,7 +231,7 @@ class MainMenu:
 
         cx = round(w * 0.2)
         if len(self._story_title) != 4:
-            self._logo.append(pyglet.text.Label(
+            self._logo.append(make_label(
                 self._story_title, x=cx, y=h-117, font_name="KaiTi",
                 font_size=min(62, 255 / max(1, len(self._story_title))), weight="bold",
                 anchor_x="center", anchor_y="center", color=(*SEA, 255),
@@ -240,7 +241,7 @@ class MainMenu:
             y = h - (120, 129, 112, 105)[i]
             for dx, dy, color in [(0, -5, (174, 205, 221)), (-3, 0, WHITE), (3, 0, WHITE),
                                   (0, -3, WHITE), (0, 3, WHITE), (0, 0, PINK if i < 2 else SEA)]:
-                self._logo.append(pyglet.text.Label(
+                self._logo.append(make_label(
                     char, x=x + dx, y=y + dy, font_name="KaiTi", font_size=(76, 59, 70, 74)[i],
                     weight="bold", anchor_x="center", anchor_y="center",
                     color=(*color, 255), batch=batch, group=layers[4 if not dx and not dy else 3]))
@@ -253,7 +254,7 @@ class MainMenu:
                 self._logo.append(shape)
             self._logo.append(pyglet.shapes.Circle(x, y, radius * .4,
                 color=(255, 218, 120), batch=batch, group=layers[5]))
-        self._subtitle_label = pyglet.text.Label(
+        self._subtitle_label = make_label(
             self._subtitle, font_name="Georgia", font_size=12,
             x=cx, y=h - 192, color=(*INK, 255), anchor_x="center", anchor_y="center",
             batch=batch, group=layers[4])
@@ -269,16 +270,16 @@ class MainMenu:
             rect = pyglet.shapes.RoundedRectangle(x=x, y=y, width=width, height=46,
                 radius=23, color=WHITE, batch=batch, group=layers[3])
             rect.opacity = shadow.opacity = 0
-            label = pyglet.text.Label(text, font_name=self._font_name, font_size=15,
+            label = make_label(text, font_name=self._font_name, font_size=15,
                 weight="bold", anchor_y="center", y=y + 23, batch=batch, group=layers[4])
-            icon = pyglet.text.Label(_ICONS[i], font_name="Segoe MDL2 Assets", font_size=15,
+            icon = make_label(_ICONS[i], font_name="Segoe MDL2 Assets", font_size=15,
                 anchor_x="center", anchor_y="center", y=y + 23, batch=batch, group=layers[4])
-            english = pyglet.text.Label(_EN[i], font_name="Segoe UI", font_size=10,
+            english = make_label(_EN[i], font_name="Segoe UI", font_size=10,
                 weight="bold", anchor_x="right", anchor_y="center", y=y + 23,
                 batch=batch, group=layers[4])
             self._buttons.append(dict(rect=rect, shadow=shadow, label=label, accent=icon,
                                       english=english, tag=tag, hover=float(i == 0)))
-        self._version_label = pyglet.text.Label(
+        self._version_label = make_label(
             "Visual Novel Engine   /   v2.5", font_name="Segoe UI", font_size=10,
             x=cx, y=31, color=(*INK, 255), anchor_x="center", batch=batch, group=layers[4])
         self._veil = pyglet.shapes.Rectangle(0, 0, w, h, color=WHITE, batch=batch, group=layers[7])

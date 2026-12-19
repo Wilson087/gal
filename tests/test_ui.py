@@ -452,6 +452,23 @@ class TestUIManager(_UIBase):
         ui._on_click(x=937, y=55)
         self.assertTrue(ui.backlog.visible)
 
+    def test_choice_keeps_save_accessible(self) -> None:
+        bus = self._mock_event_bus
+        ui = UIManager(self._mock_batch, self._mock_group, 1280, 720, event_bus=bus)
+        ui.dialog.show_text("澪", "你听到什么？")
+        ui.choice.show([("递给穹", 0), ("接着哼", 1)])
+        ui._on_click(x=136, y=55)
+        bus.emit.assert_called_with("story_menu", mode="save")
+        self.assertTrue(ui.choice.visible)
+
+    def test_long_history_is_windowed(self) -> None:
+        viewer = BacklogViewer(self._mock_batch, self._mock_group, 1280, 720)
+        viewer.show([{"speaker": "穹", "text": str(i)} for i in range(450)])
+        self.assertLessEqual(len(viewer._entry_labels), 18)
+        viewer.handle_scroll(9999)
+        viewer.update(1 / 60)
+        self.assertGreater(viewer._first_row, 440)
+
     def test_uimanager_routes_scroll_to_backlog(self) -> None:
         ui = UIManager(
             self._mock_batch, self._mock_group, 1280, 720,

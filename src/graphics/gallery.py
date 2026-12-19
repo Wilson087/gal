@@ -21,6 +21,7 @@ from pyglet.graphics import Batch, Group
 from pyglet.window import key as _key
 
 from core.events import Event, EventBus, GameState
+from .typography import label as make_label
 from .spring import INK, MUTED, PAPER, PINK, SEA, enter
 
 logger = logging.getLogger(__name__)
@@ -232,14 +233,14 @@ class CGGallery:
         y_base = _pctx(65, self._height)
 
         if not self._cg_list:
-            self._grid_title = pyglet.text.Label(
+            self._grid_title = make_label(
                 "CG 画廊   /   GALLERY", font_name=_FONT, font_size=20, weight="bold",
                 x=self._width // 2, y=_pctx(92, self._height),
                 color=(*PINK, 255),
                 anchor_x="center", anchor_y="center",
                 batch=self._batch, group=self._group,
             )
-            self._grid_back_hint = pyglet.text.Label(
+            self._grid_back_hint = make_label(
                 "ESC 返回", font_name=_FONT, font_size=12,
                 x=_pctx(95, self._width), y=_pctx(95, self._height),
                 color=(*MUTED, 255),
@@ -285,7 +286,7 @@ class CGGallery:
 
             # 标题标签
             title = cg.get("title", "") if unlocked else f"CG  {i + 1:02d}    ·    未解锁"
-            title_label = pyglet.text.Label(
+            title_label = make_label(
                 title, font_name=_FONT, font_size=12,
                 x=cx + cell_w // 2, y=cy - 16,
                 color=(*INK, 255) if unlocked else (*MUTED, 255),
@@ -311,7 +312,7 @@ class CGGallery:
         self._max_scroll = max(0.0, total_h - visible_h)
 
         # 标题
-        self._grid_title = pyglet.text.Label(
+        self._grid_title = make_label(
             "CG 画廊   /   GALLERY", font_name=_FONT, font_size=20, weight="bold",
             x=self._width // 2, y=_pctx(92, self._height),
             color=(*PINK, 255),
@@ -320,7 +321,7 @@ class CGGallery:
         )
 
         # 返回提示
-        self._grid_back_hint = pyglet.text.Label(
+        self._grid_back_hint = make_label(
             "ESC 返回", font_name=_FONT, font_size=12,
             x=_pctx(95, self._width), y=_pctx(95, self._height),
             color=(*MUTED, 255),
@@ -430,13 +431,13 @@ class CGGallery:
 
         # 导航箭头
         arrow_y = self._height // 2
-        self._arrow_left = pyglet.text.Label(
+        self._arrow_left = make_label(
             "◀", font_name=_FONT, font_size=36,
             x=_pctx(5, self._width), y=arrow_y,
             color=(255, 255, 255, 200),
             anchor_x="left", anchor_y="center",
         )
-        self._arrow_right = pyglet.text.Label(
+        self._arrow_right = make_label(
             "▶", font_name=_FONT, font_size=36,
             x=_pctx(95, self._width), y=arrow_y,
             color=(255, 255, 255, 200),
@@ -444,7 +445,7 @@ class CGGallery:
         )
 
         # 标题
-        self._title_label = pyglet.text.Label(
+        self._title_label = make_label(
             f"{self._view_index + 1} / {len(self._cg_list)}  {cg.get('title', '')}",
             font_name=_FONT, font_size=16,
             x=self._width // 2, y=_pctx(5, self._height),
@@ -453,7 +454,7 @@ class CGGallery:
         )
 
         # 返回提示
-        self._back_hint = pyglet.text.Label(
+        self._back_hint = make_label(
             "ESC / 点击空白返回", font_name=_FONT, font_size=12,
             x=_pctx(95, self._width), y=_pctx(95, self._height),
             color=(*MUTED, 255),
@@ -610,9 +611,16 @@ class MusicRoom:
                 bg.color = self._ENTRY_COLOR
             # 更新进度条
             progress_bar = item.get("progress_bar")
+            if progress_bar:
+                progress_bar.visible = i == self._playing_index
             if progress_bar and i == self._playing_index:
-                # 简易进度模拟
-                self._progress = (self._progress + dt * 0.02) % 1.0
+                progress = self._audio.music_progress()
+                if progress is None:
+                    self._playing_index = -1
+                    progress_bar.visible = False
+                    continue
+                self._progress = progress
+                progress_bar.visible = True
                 max_w = item.get("progress_max_w", 1)
                 progress_bar.width = int(max_w * self._progress)
 
@@ -682,7 +690,7 @@ class MusicRoom:
             0, 0, self._width, self._height, color=(219, 237, 247),
             batch=self._batch, group=Group(order=-1, parent=self._group))
         self._wash.opacity = 222
-        self._heading = pyglet.text.Label(
+        self._heading = make_label(
             "音乐欣赏   /   MUSIC", x=self._width // 2, y=self._height - 60,
             anchor_x="center", font_name=_FONT, font_size=20, weight="bold",
             color=(*PINK, 255), batch=self._batch, group=self._group)
@@ -704,7 +712,7 @@ class MusicRoom:
 
             display_name = track.get("title", "") if unlocked else "未解锁"
             name_color = (*INK, 255) if unlocked else (*MUTED, 255)
-            name_label = pyglet.text.Label(
+            name_label = make_label(
                 f"{i+1:02d}     /     {display_name}", font_name=_FONT, font_size=15,
                 x=list_x + 16, y=row_y + self._ROW_H // 2,
                 color=name_color,
@@ -714,7 +722,7 @@ class MusicRoom:
 
             # 播放/暂停图标
             icon_text = "▶" if unlocked else "LOCKED"
-            icon_label = pyglet.text.Label(
+            icon_label = make_label(
                 icon_text, font_name=_FONT, font_size=10,
                 x=list_x + list_w - 32, y=row_y + self._ROW_H // 2,
                 color=(*SEA, 255),
@@ -746,7 +754,7 @@ class MusicRoom:
         self._max_scroll = max(0.0, total_h - visible_h)
 
         # 返回提示
-        self._back_hint = pyglet.text.Label(
+        self._back_hint = make_label(
             "ESC 返回", font_name=_FONT, font_size=12,
             x=_pctx(95, self._width), y=_pctx(95, self._height),
             color=(*MUTED, 255),
@@ -899,6 +907,7 @@ class CharacterViewer:
                 if char_id and char_id != self._current_char:
                     self._current_char = char_id
                     self._select_character(char_id)
+                    self._build_ui()
                     self._refresh_display()
                 return True
 
@@ -1062,7 +1071,7 @@ class CharacterViewer:
         self._panel_bg.opacity = self._PANEL_ALPHA
 
         # 标题
-        self._title_label = pyglet.text.Label(
+        self._title_label = make_label(
             "立绘鉴赏", font_name=_FONT, font_size=20,
             x=panel_w // 2, y=_pctx(95, self._height),
             color=(*PINK, 255),
@@ -1086,7 +1095,7 @@ class CharacterViewer:
                 color=color,
                 batch=self._batch, group=self._group,
             )
-            label = pyglet.text.Label(
+            label = make_label(
                 name, font_name=_FONT, font_size=14,
                 x=btn_x + btn_w // 2, y=btn_y + btn_h // 2,
                 color=(255, 255, 255, 255),
@@ -1109,7 +1118,7 @@ class CharacterViewer:
             idx = self._part_selections.get(part_name, 0)
             variants = parts.get(part_name, [])
             current_variant = f"{part_name}    {idx+1} / {len(variants)}"
-            variant_label = pyglet.text.Label(
+            variant_label = make_label(
                 current_variant, font_name=_FONT, font_size=12,
                 x=part_btn_x + 8, y=part_btn_y - 5,
                 width=btn_w - 16,
@@ -1122,7 +1131,7 @@ class CharacterViewer:
                 color=self._BUTTON_COLOR,
                 batch=self._batch, group=self._group,
             )
-            cycle_label = pyglet.text.Label(
+            cycle_label = make_label(
                 "切换 ▶", font_name=_FONT, font_size=12,
                 x=part_btn_x + btn_w // 2, y=part_btn_y - 18,
                 color=(255, 255, 255, 255),
@@ -1143,7 +1152,7 @@ class CharacterViewer:
             color=self._BUTTON_COLOR,
             batch=self._batch, group=self._group,
         )
-        self._screenshot_label = pyglet.text.Label(
+        self._screenshot_label = make_label(
             "截图保存", font_name=_FONT, font_size=14,
             x=ss_x + btn_w // 2, y=ss_y + 18,
             color=(255, 255, 255, 255),
@@ -1152,7 +1161,7 @@ class CharacterViewer:
         )
 
         # 状态标签
-        self._status_label = pyglet.text.Label(
+        self._status_label = make_label(
             "", font_name=_FONT, font_size=12,
             x=ss_x + btn_w + 16, y=ss_y + 18,
             width=self._width - ss_x - btn_w - 24,
@@ -1162,7 +1171,7 @@ class CharacterViewer:
         )
 
         # 返回提示
-        self._back_hint = pyglet.text.Label(
+        self._back_hint = make_label(
             "ESC 返回", font_name=_FONT, font_size=12,
             x=_pctx(95, self._width), y=_pctx(95, self._height),
             color=(*MUTED, 255),

@@ -3,6 +3,19 @@
 基于 **pyglet 2.1+** 的现代视觉小说引擎，从零重写。
 事件驱动架构，弱引用事件总线，状态机分发，惰性加载 + LRU 缓存资源管理。
 
+## 《春日来信》共通线 · 给学海鸥的人
+
+四月，临海学校的旧放送室即将交还钥匙。春日野穹送来最后一封来信，想借走七分钟的播出时间。你和录音搭档朝仓澪得在开放日前找出一种能把沉默播出去的办法。
+
+在仓库根目录运行 `python run.py`，选择「开始游戏」。五次二选一会改变对话、一起度过的时光和最后一次广播。单周目大约 25–35 分钟，个人线尚未开放。无角色配音，包含四首器乐曲和短音效。
+
+- 默认入口在 `resources/scripts/common.ws`。旧示例保留在 `prologue.ws`，可以通过 `AppConfig.opening_script` 切换。
+- 对话框左侧提供存档、读档和返回标题。共 100 个手动存档位，切换分支前可以在选择画面保存。游戏不会自动保存阅读进度。
+- 存档在 `saves/` 下，`preferences.json` 保存设置，`unlocks.json` 保存跨周目的画廊和音乐解锁。脚本改动可能使旧进度位置失效。
+- F11 使用显示器的桌面分辨率。文字按帧缓冲缩放重新生成字形，场景按 16∶9 等比显示，其他宽高比会留边。
+- 默认关闭实验性字节码调试。需要跟踪剧本时将 `AppConfig.debug` 设为真。读档从当前指令恢复，不重播调试器生成器。
+- 新背景、双人插图和两张新立绘以本项目标题插画为参考生成。放送室、候船亭和结尾插图随剧情解锁。
+
 ## 项目结构
 
 ```
@@ -33,7 +46,7 @@
 ├── resources/
 │   ├── data/                  # JSON 配置（gallery.json / music.json / characters.json）
 │   ├── images/                # 背景（校门/教室/客厅/商场/家门口）+ 春日野穹立绘差分
-│   └── scripts/               # 剧本文件（title.ws / prologue.ws）
+│   └── scripts/               # 剧本文件（common.ws / title.ws / prologue.ws）
 └── tests/
     ├── _mocks.py              # 统一 mock 环境（pyglet / PIL）
     ├── test_event_bus.py      # 7 个
@@ -51,10 +64,10 @@
 
 ```bash
 # 安装依赖
-pip install pyglet Pillow
+python -m pip install pyglet==2.1.14 Pillow
 
 # 启动引擎
-python src/main.py
+python run.py
 ```
 
 ### 窗口操作
@@ -62,10 +75,12 @@ python src/main.py
 | 按键 | 功能 |
 |------|------|
 | `F11` | 全屏切换 |
-| `ESC` | 退出 / 鉴赏模式返回 / 关闭设置或回看 |
+| `F5` / `F9` | 打开存档 / 读档面板 |
+| 按住 `Ctrl` | 快进对白，遇到选项停止 |
+| `ESC` | 剧情中确认返回标题 / 关闭面板 / 标题界面退出 |
 | `↑` | 打开对话回看 / 选项菜单上移 |
 | `↓` | 选项菜单下移 |
-| `Enter` / `Space` | 选项确认 |
+| `Enter` / `Space` | 推进对白 / 选项确认 |
 | 鼠标左键 | 推进对话 / 点击交互 |
 | 鼠标滚轮 | 回看滚动 / 画廊滚动 / 音乐列表滚动 |
 
@@ -313,7 +328,7 @@ pyright
 pytest tests/ -v
 ```
 
-- **Python 3.10+**（解析器使用 3.12 泛型语法；`script_debug.py` 需要 CPython 3.13+）
+- **CPython 3.13（已验证 3.13.11）**（解析器使用 3.12 泛型语法；`script_debug.py` 需要 CPython 3.13+）
 - **129 个单元测试**：event_bus(7) + resource(13) + sprite_actor(17) + layer(13) + audio(14) + script(19) + save(13) + ui(27) + main_menu(6)
 - 全部测试 mock 掉 pyglet / PIL，CI 可跑
 

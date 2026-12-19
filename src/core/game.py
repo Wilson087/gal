@@ -22,6 +22,8 @@ Game — 引擎中枢
 from __future__ import annotations
 
 import logging
+import json
+from .state import SaveData, CharEntry
 from pathlib import Path
 from typing import Any, Literal
 
@@ -52,6 +54,19 @@ class Game:
 
         # ── Layer 0 — 变量 / 旗标 ────────────────────────
         self.flags: dict[str, bool] = {}
+        self._progress = Path(config.save_path) / "unlocks.json"
+        try:
+            keys = json.loads(self._progress.read_text(encoding="utf-8"))
+            if isinstance(keys, list):
+                self.flags.update({k: True for k in keys if isinstance(k, str)})
+        except FileNotFoundError:
+            pass
+        except (ValueError, OSError):
+            logger.warning("读取鉴赏记录失败")
+        self.fast_forward = False
+        self._skip_time = 0.0
+        self._scene_id = self._track = ""
+        self._poses: dict[str, CharEntry] = {}
         self.variable_bank: dict[str, object] = {}
 
         # ai 到低在干嘛，强耦合也写 Any
@@ -114,6 +129,7 @@ class Game:
         from graphics.ui import UIManager
         from graphics.gallery import CGGallery, MusicRoom, CharacterViewer
         from graphics.main_menu import MainMenu
+        from graphics.slots import StoryMenu
 
         # ── Layer 1: 资源管理器 ──────────────────────────
         self.resource_manager: ResourceManager = ResourceManager(self.config.resource_root)
@@ -138,6 +154,8 @@ class Game:
         # ── Layer 10: 图层管理器 + UI ────────────────────
         self.layers: LayerManager = LayerManager(self.config.width, self.config.height)
         self.register("layers", self.layers)
+        self.story_menu = StoryMenu(self.layers.batch, self.save_system, self._story_action)
+        self.events.on("story_menu", self.open_story_menu)
         self._scene_fade = pyglet.shapes.Rectangle(
             0, 0, self.config.width, self.config.height, color=(255, 249, 250),
             batch=self.layers.batch, group=pyglet.graphics.Group(order=10))
@@ -219,6 +237,7 @@ class Game:
         self.events.on("scene_start", self._on_scene_start)
         self.events.on("dialogue", self._on_dialogue)
         self.events.on("audio:bgm", self._on_bgm)
+        self.events.on("audio:se", self._on_se)
         self.events.on("show", self._on_show)
         self.events.on("hide", self._on_hide)
         self.events.on(Event.DIALOGUE_NEXT, self.script_executor.on_dialogue_next)
@@ -245,7 +264,7 @@ class Game:
         Args:
             dt: delta 时间（秒）。
         """
-        if self._paused:
+        if self._paused or self.story_menu.mode:
             return
 
         if self._fade_remaining > 0:
@@ -255,6 +274,12 @@ class Game:
             self.ui_manager.update(dt)
         elif self._state == GameState.NOVEL:
             self.script_executor.update()
+            if self.fast_forward and self.ui_manager.dialog.visible and not self.ui_manager.choice.visible:
+                self._skip_time += dt
+                if self._skip_time >= .095 and self.script_executor.checkpoint is not None:
+                    self.ui_manager.dialog.finish()
+                    self.script_executor.on_dialogue_next()
+                    self._skip_time = 0
             self.layers.update(dt)
             self.ui_manager.update(dt)
         elif self._state == GameState.TITLE:
@@ -291,6 +316,9 @@ class Game:
             True 表示 ESC 已被消费（鉴赏模式返回），
             False 表示应由 GameWindow 处理（关闭窗口）。
         """
+        if self.story_menu.mode:
+            self.story_menu.close()
+            return True
         if self.ui_manager.restore_dialog():
             return True
         if self.ui_manager.settings.visible:
@@ -298,6 +326,11 @@ class Game:
             return True
         if self.ui_manager.backlog.visible:
             self.ui_manager.backlog.hide()
+            return True
+        if self._state == GameState.NOVEL:
+            self.open_story_menu("title")
+            return True
+        if self._state == GameState.CG_GALLERY and not self.cg_gallery.handle_exit():
             return True
         if self._state in (GameState.CG_GALLERY, GameState.MUSIC_ROOM,
                             GameState.CHARACTER_VIEWER):
@@ -307,6 +340,9 @@ class Game:
 
     def on_click(self, x: int, y: int) -> None:
         """鼠标点击 — 按状态分发。"""
+        if self.story_menu.mode:
+            self.story_menu.click(x, y, self.state == GameState.NOVEL)
+            return
         if self._state == GameState.NOVEL:
             self.events.emit(Event.CLICK, x=x, y=y)
         elif self._state == GameState.TITLE:
@@ -324,6 +360,8 @@ class Game:
 
     def handle_mouse_motion(self, x: int, y: int) -> None:
         """鼠标移动 — 按状态分发（由 GameWindow 直接调用，不走 EventBus）。"""
+        if self.story_menu.mode:
+            return
         if self._state == GameState.NOVEL:
             if self.ui_manager is not None:
                 self.ui_manager.handle_mouse_motion(x, y)
@@ -357,6 +395,8 @@ class Game:
         scene_id = str(kwargs.get("scene_id", ""))
         if not scene_id or self.resource_manager is None or self.layers is None:
             return
+        self._scene_id = scene_id
+        self._poses.clear()
         # 清除上一场景的立绘
         for actor in self._char_sprites.values():
             self.layers.remove_sprite(actor)
@@ -382,6 +422,7 @@ class Game:
         speaker = str(kwargs.get("speaker", ""))
         text = str(kwargs.get("text", ""))
         voice = kwargs.get("voice")
+        self._unlock(self.script_executor.flags)
         self.audio.stop_voice()
         if voice:
             self._play_clip("voice", voice)
@@ -397,10 +438,18 @@ class Game:
                     self.audio.play_se(source)
                 return
 
+    def _on_se(self, clip: str) -> None:
+        if not self.fast_forward:
+            self._play_clip("se", clip)
+
     def _on_bgm(self, **kwargs: Any) -> None:
         """BGM 事件：加载并播放。"""
         track = str(kwargs.get("track", ""))
         if not track or self.audio is None or self.resource_manager is None:
+            return
+        self._track = track
+        if track == "静默":
+            self.audio.stop_bgm(fade_out=.65)
             return
         for path in (f"bgm/{track}.ogg", f"bgm/{track}.mp3", f"bgm/{track}.wav", f"audio/{track}.ogg"):
             source = self.resource_manager.open_music(path)
@@ -439,8 +488,11 @@ class Game:
         else:
             anchor_x = self.config.width * 0.5
 
-        x = int(anchor_x - img.width / 2)
+        scale = min(1.0, self.config.height * .935 / img.height)
+        x = int(anchor_x - img.width * scale / 2)
+        self._poses[char] = CharEntry(char, pose, position)
         actor = self.layers.show_sprite(Layer.MID, img, (x, 0))
+        actor.scale_to(scale, 0)
         self._char_sprites[char] = actor
         logger.info("立绘已显示: %s (%s) at %s", char, pose, position)
 
@@ -452,6 +504,7 @@ class Game:
         if not char:
             return
         if char in self._char_sprites:
+            self._poses.pop(char, None)
             self.layers.remove_sprite(self._char_sprites.pop(char))
             logger.info("立绘已隐藏: %s", char)
 
@@ -488,6 +541,8 @@ class Game:
             (opt.get("text", ""), i)
             for i, opt in enumerate(options)
         ]
+        self._unlock(self.script_executor.flags)
+        self.fast_forward = False
         self.ui_manager.choice.show(choices)
 
     def _on_choice_selected(self, **kwargs: Any) -> None:
@@ -526,28 +581,37 @@ class Game:
 
     def _on_scene_end(self, **kwargs: Any) -> None:
         """场景结束回调 — 返回标题画面。"""
+        self._unlock(self.script_executor.flags)
         logger.info("场景结束，返回标题画面")
         self._return_to_title()
+        if self.script_executor.flags.get("common_clear"):
+            self.main_menu.show_notice("共通线已完成  ·  鉴赏内容已解锁")
 
     # ── 状态转换 ────────────────────────────────────────────
 
     def _start_new_game(self) -> None:
-        """开始新游戏：加载序章脚本。"""
+        """开始新游戏，加载配置指定的入口。"""
         if self.script_executor is None:
             logger.error("无法开始新游戏: script_executor 未初始化")
             return
         if self.main_menu is not None:
             self.main_menu.hide()
         self._char_sprites.clear()
+        self.ui_manager.reset_story()
+        self.variable_bank.clear()
+        self._track = self._scene_id = ""
+        self._poses.clear()
         try:
-            script_path = f"{self.config.script_root}/prologue.ws"
+            script_path = str(Path(self.config.script_root) / self.config.opening_script)
             self.script_executor.load(script_path)
             self.script_executor.start()
             self.state = GameState.NOVEL
             logger.info("新游戏已开始: %s", script_path)
         except FileNotFoundError:
+            self._show_main_menu()
             logger.error("脚本文件未找到，无法开始新游戏")
         except Exception:
+            self._show_main_menu()
             logger.error("新游戏启动失败", exc_info=True)
 
     def _enter_gallery_mode(self, target: GameState) -> None:
@@ -594,7 +658,9 @@ class Game:
         if self.audio is not None:
             self.audio.stop_voice()
             self.audio.stop_bgm(fade_out=1.0)
-        self._hide_all_galleries()
+        self.fast_forward = False
+        self.ui_manager.reset_story()
+        self._poses.clear()
         if self.layers is not None:
             self.layers.clear_all()
         self._char_sprites.clear()
@@ -632,35 +698,107 @@ class Game:
         except Exception:
             logger.error("标题画面启动失败", exc_info=True)
 
-    def _show_load_menu(self) -> None:
-        """显示读档菜单（TODO：可扩展为完整 UI）。"""
-        if self.save_system is None:
-            return
-        slots = sorted(self.save_system.list_slots())
-        if not slots:
-            self.main_menu.show_notice("暂无存档，请先开始游戏")
-            logger.info("没有可用的存档")
-            return
-        # 加载最近存档
-        latest = slots[-1]
-        data = self.save_system.load(latest)
-        if data is not None:
-            self.main_menu.hide()
-            self._apply_save_data(data)
-            logger.info("已加载存档: slot=%d", latest)
+    def _unlock(self, flags: dict[str, bool]) -> None:
+        fresh = {k: True for k, v in flags.items() if v and k not in self.flags
+                 and k.endswith(("_seen", "_heard", "_clear"))}
+        if fresh:
+            self.flags.update(fresh)
+            try:
+                tmp = self._progress.with_suffix(".tmp")
+                tmp.write_text(json.dumps(sorted(self.flags)), encoding="utf-8")
+                tmp.replace(self._progress)
+            except OSError:
+                logger.warning("保存鉴赏记录失败", exc_info=True)
 
-    def _apply_save_data(self, data: Any) -> None:
-        """将存档数据应用到运行时状态。"""
-        self.flags.clear()
-        self.flags.update(data.flags)
+    def _show_load_menu(self) -> None:
+        self.open_story_menu("load")
+
+    def open_story_menu(self, mode: str) -> None:
+        ui = self.ui_manager
+        if self.story_menu.mode or ui.settings.visible or ui.backlog.visible:
+            return
+        if self.state == GameState.NOVEL or (mode == "load" and self.state == GameState.TITLE):
+            self.fast_forward = False
+            self.story_menu.show(mode)
+
+    def _story_action(self, mode: str, slot: int) -> None:
+        menu = self.story_menu
+        if mode == "title":
+            menu.close()
+            self._return_to_title()
+            return
+        if mode == "save":
+            exe = self.script_executor
+            if exe.checkpoint is None:
+                menu.show(mode, menu.page, "请在对白或选项处保存")
+                return
+            preview = getattr(exe.current_command, "text", "分支选择")
+            history = self.ui_manager.dialog.get_history()
+            if exe.waiting_choice:
+                history = self.ui_manager.dialog.history_with_current()
+            data = SaveData(script_file=Path(exe.filepath).name, line_index=exe.checkpoint,
+                            flags=exe.flags.copy(), background_id=self._scene_id,
+                            characters_on_screen=list(self._poses.values()), bgm_file=self._track,
+                            dialogue_history=history,
+                            vars={k: v for k, v in self.variable_bank.items() if isinstance(v, int)},
+                            extra_data={"preview": preview, "checkpoint": True})
+            ok = self.save_system.save(slot, data)
+            menu.show(mode, menu.page, f"已保存至 {slot or 100:02d} 号位置" if ok else "保存失败")
+            return
+        data = self.save_system.load(slot)
+        if data is None or not self._apply_save_data(data):
+            menu.show("load", menu.page, "存档与当前剧本不匹配")
+            return
+        menu.close()
+
+    def _apply_save_data(self, data: SaveData) -> bool:
+        from script.executor import ScriptExecutor
+        from script.commands import ChoiceCommand
+        path = Path(self.config.script_root) / Path(data.script_file).name
+        candidate = ScriptExecutor(self)
+        try:
+            candidate.load(str(path))
+            if data.extra_data.get("checkpoint"):
+                candidate.resume_at(data.line_index, data.flags)
+                text = getattr(candidate.current_command, "text", "分支选择")
+                if text != data.extra_data.get("preview"):
+                    return False
+            else:
+                candidate.flags.update(data.flags)
+                candidate.start()
+                if data.label_name:
+                    candidate.jump(data.label_name)
+                if not candidate.running:
+                    return False
+        except (OSError, ValueError, SyntaxError):
+            return False
+        self.events.off(Event.DIALOGUE_NEXT, self.script_executor.on_dialogue_next)
+        self.script_executor = candidate
+        self.events.on(Event.DIALOGUE_NEXT, candidate.on_dialogue_next)
+        self.main_menu.hide()
+        self.ui_manager.reset_story(data.dialogue_history)
+        self.audio.stop_voice()
+        self.audio.stop_bgm()
+        self.layers.clear_all()
+        self._char_sprites.clear()
+        self._poses.clear()
+        self._track = self._scene_id = ""
         self.variable_bank.clear()
         self.variable_bank.update(data.vars)
-        if self.script_executor is not None:
-            self.script_executor.load(data.script_file)
-            self.script_executor.start()
-            if data.label_name:
-                self.script_executor.jump(data.label_name)
+        self._unlock(data.flags)
         self.state = GameState.NOVEL
+        if data.background_id:
+            self._on_scene_start(scene_id=data.background_id)
+        for entry in data.characters_on_screen:
+            self._on_show(char=entry.char_id, pose=entry.pose, position=entry.position)
+        if data.bgm_file:
+            self._on_bgm(track=data.bgm_file)
+        if isinstance(candidate.current_command, ChoiceCommand) and data.dialogue_history:
+            last = data.dialogue_history[-1]
+            self.ui_manager.dialog.reset(data.dialogue_history[:-1])
+            self.ui_manager.dialog.show_text(last["speaker"], last["text"])
+            self.ui_manager.dialog.finish()
+        return True
 
     # ── 子系统注册 ──────────────────────────────────────────
 
