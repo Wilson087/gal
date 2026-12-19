@@ -655,7 +655,7 @@ class MusicRoom:
         # 播放新曲目
         self._stop_playback()
         track = self._tracks[index]
-        source = self._rm.get_audio(track.get("file", ""))
+        source = self._rm.open_music(track.get("file", ""))
         if source is not None:
             self._audio.play_bgm(source, volume=0.6, loop=False)
             self._playing_index = index

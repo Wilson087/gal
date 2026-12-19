@@ -172,6 +172,18 @@ class ResourceManager:
 
         return self._load_image_sync(key, path)
 
+    def open_music(self, path: str) -> pyglet.media.Source | None:
+        """每次播放单独打开流，避免两个播放器共享解码游标。"""
+        try:
+            full_path = self._resolve_path(path)
+        except (ValueError, FileNotFoundError):
+            return None
+        try:
+            return pyglet.media.load(str(full_path), streaming=True)
+        except Exception:
+            logger.warning("音乐加载失败: %s", full_path, exc_info=True)
+            return None
+
     def get_audio(self, path: str) -> pyglet.media.Source | None:
         """获取音频资源（惰性加载 + LRU 缓存）。
 
@@ -322,7 +334,7 @@ class ResourceManager:
         except (ValueError, FileNotFoundError):
             return None
         try:
-            src = pyglet.media.load(str(full_path))
+            src = pyglet.media.load(str(full_path), streaming=False)
         except Exception:
             logger.error("音频加载失败: %s", full_path, exc_info=True)
             return None
@@ -406,7 +418,7 @@ class ResourceManager:
         bio = BytesIO(pre.data)
         # 为 BytesIO 提供虚拟文件名以识别格式
         bio.name = f"preload.{pre.extension}"
-        return pyglet.media.load(bio.name, file=bio)  # type: ignore[no-any-return, unused-ignore]
+        return pyglet.media.load(bio.name, file=bio, streaming=False)  # type: ignore[no-any-return, unused-ignore]
 
     # ── 释放资源 ──────────────────────────────────────────
 

@@ -42,7 +42,7 @@ class TestAudioManager(unittest.TestCase):
             sys.modules[key].reset_mock()
         _mock_pyglet.media = _mock_pyglet_media
         _mock_pyglet.clock = MagicMock()
-        _mock_pyglet_media.Player.return_value = MagicMock()
+        _mock_pyglet_media.Player.side_effect = MagicMock
 
         bus = MagicMock()
         self.am = AudioManager(event_bus=bus)
@@ -154,7 +154,7 @@ class TestAudioManager(unittest.TestCase):
 
     def test_set_volume_invalid_channel(self) -> None:
         with self.assertRaises(ValueError) as ctx:
-            self.am.set_volume("master", 0.5)
+            self.am.set_volume("unknown", 0.5)
         self.assertIn("无效音频通道", str(ctx.exception))
 
     # ── 10. pause_all / resume_all ────────────────────────────

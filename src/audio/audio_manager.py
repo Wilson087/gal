@@ -20,8 +20,6 @@ Source 由外部加载（ResourceManager），本模块只负责播放。
 
 from __future__ import annotations
 
-from __future__ import annotations
-
 import logging
 from typing import Any, TYPE_CHECKING
 
@@ -41,7 +39,7 @@ _EVT_VOICE_END = "audio:voice_end"
 class AudioManager:
     """三通道音频管理器。
 
-    - **BGM**：单播放器，默认循环。支持平滑淡出。
+    - **BGM**：双播放器，默认循环。支持交叉淡化。
     - **Voice**：单播放器，新语音自动打断旧语音。
     - **SE**：池化（默认 8 个播放器），轮转复用。
       SE 为低优先级，可能被新音效打断；重要信息勿通过 SE 传达。
@@ -57,12 +55,18 @@ class AudioManager:
 
         # ── 播放器 ────────────────────────────────────────
         self._bgm_player: pyglet.media.Player | None = None
+        self._outgoing: pyglet.media.Player | None = None
+        self._gain: dict[pyglet.media.Player, float] = {}
+        self._mix = 1.0
+        self._outgoing_mix = 1.0
+        self._crossfading = False
         self._voice_player: pyglet.media.Player | None = None
         self._se_players: list[pyglet.media.Player] = []
         self._se_index: int = 0
 
         if self._audio_available:
             self._bgm_player = pyglet.media.Player()
+            self._outgoing = pyglet.media.Player()
             self._voice_player = pyglet.media.Player()
             self._se_players = [
                 pyglet.media.Player() for _ in range(self.SE_POOL_SIZE)
@@ -73,12 +77,12 @@ class AudioManager:
 
         # ── 音量 ──────────────────────────────────────────
         self._volumes: dict[str, float] = {
-            "bgm": 0.8, "voice": 1.0, "se": 0.6,
+            "master": 1.0, "bgm": 1.0, "voice": 1.0, "se": 1.0,
         }
 
         # ── 淡出状态 ──────────────────────────────────────
         self._fade_active: bool = False
-        self._fade_start_vol: float = 0.0
+        self._fade_start_mix: float = 0.0
         self._fade_elapsed: float = 0.0
         self._fade_duration: float = 0.0
 
@@ -91,7 +95,7 @@ class AudioManager:
     # ── BGM ───────────────────────────────────────────────
 
     def play_bgm(
-        self, source: pyglet.media.Source, volume: float = 0.8, loop: bool = True,
+        self, source: pyglet.media.Source, volume: float = 0.8, loop: bool = True, *, crossfade: float = 0.0,
     ) -> None:
         """播放或替换 BGM。
 
@@ -99,21 +103,36 @@ class AudioManager:
             source: 已加载的音频 Source。
             volume: 播放音量 [0.0, 1.0]。
             loop: 是否循环播放。
+            crossfade: 与上一首交叉淡化的秒数，默认立即替换。
         """
         if not self._audio_available or self._bgm_player is None:
             return
 
         try:
-            player = self._bgm_player
-            # 取消进行中的淡出
-            self._cancel_fade()
-
+            old = self._bgm_player
+            player = self._outgoing
+            if player is None:
+                return
+            self._clear(player)
+            blend = crossfade > 0 and old.source is not None and old.playing
+            initial = 0.0 if blend else 1.0
             player.loop = loop
-            volume = max(0.0, min(1.0, volume))
-            self._volumes["bgm"] = volume
-            player.volume = volume
+            self._gain[player] = max(0.0, min(1.0, volume))
+            self._apply(player, "bgm", initial)
             player.queue(source)
             player.play()
+            self._cancel_fade()
+            self._outgoing_mix = self._mix
+            self._mix = initial
+            self._crossfading = blend
+            self._bgm_player, self._outgoing = player, old
+            if self._crossfading:
+                self._fade_elapsed = 0.0
+                self._fade_duration = crossfade
+                self._fade_active = True
+                pyglet.clock.schedule_interval(self._fade_step, 1 / 60)
+            else:
+                self._clear(old)
             self._emit(_EVT_BGM_START, channel="bgm")
             logger.debug("BGM 播放: loop=%s vol=%.2f", loop, volume)
         except Exception:
@@ -129,10 +148,12 @@ class AudioManager:
             return
 
         try:
+            self._cancel_fade()
+            if self._outgoing is not None:
+                self._clear(self._outgoing)
+            self._crossfading = False
             if fade_out <= 0.0:
-                self._cancel_fade()
-                self._bgm_player.pause()
-                self._bgm_player.next_source()  # 清空队列
+                self._clear(self._bgm_player)
                 self._emit(_EVT_BGM_END, channel="bgm", reason="stop")
                 logger.debug("BGM 立即停止")
             else:
@@ -154,12 +175,9 @@ class AudioManager:
 
         try:
             player = self._voice_player
-            if player.playing:
-                player.pause()
-                player.next_source()
-            volume = max(0.0, min(1.0, volume))
-            self._volumes["voice"] = volume
-            player.volume = volume
+            self._clear(player)
+            self._gain[player] = max(0.0, min(1.0, volume))
+            self._apply(player, "voice")
             player.queue(source)
             player.play()
             logger.debug("Voice 播放: vol=%.2f", volume)
@@ -185,12 +203,9 @@ class AudioManager:
             player = self._se_players[self._se_index]
             self._se_index = (self._se_index + 1) % self.SE_POOL_SIZE
 
-            if player.playing:
-                player.pause()
-                player.next_source()
-            volume = max(0.0, min(1.0, volume))
-            self._volumes["se"] = volume
-            player.volume = volume
+            self._clear(player)
+            self._gain[player] = max(0.0, min(1.0, volume))
+            self._apply(player, "se")
             player.queue(source)
             player.play()
         except Exception:
@@ -202,28 +217,51 @@ class AudioManager:
         """设置通道基准音量。
 
         Args:
-            channel: ``"bgm"`` / ``"voice"`` / ``"se"``。
+            channel: ``"master"`` / ``"bgm"`` / ``"voice"`` / ``"se"``。
             volume: 音量 [0.0, 1.0]。
 
         Raises:
             ValueError: 无效通道名。
         """
         if channel not in self._volumes:
-            raise ValueError(f"无效音频通道: {channel!r}，可选: bgm / voice / se")
+            raise ValueError(f"无效音频通道: {channel!r}，可选: master / bgm / voice / se")
 
         volume = max(0.0, min(1.0, volume))
         self._volumes[channel] = volume
 
-        if channel == "bgm" and self._bgm_player is not None:
-            self._cancel_fade()
-            self._bgm_player.volume = volume
-        elif channel == "voice" and self._voice_player is not None:
-            self._voice_player.volume = volume
-        elif channel == "se":
-            for p in self._se_players:
-                p.volume = volume
+        if self._bgm_player is not None:
+            self._apply(self._bgm_player, "bgm", self._mix)
+        if self._crossfading and self._outgoing is not None:
+            self._apply(self._outgoing, "bgm", self._outgoing_mix * (1 - self._mix))
+        if self._voice_player is not None:
+            self._apply(self._voice_player, "voice")
+        for player in self._se_players:
+            self._apply(player, "se")
 
-        logger.debug("音量: %s → %.2f", channel, volume)
+    def get_volume(self, channel: str) -> float:
+        return self._volumes[channel]
+
+    def _apply(self, player: pyglet.media.Player, channel: str, mix: float = 1.0) -> None:
+        player.volume = self._volumes["master"] * self._volumes[channel] * self._gain.get(player, 1.0) * mix
+
+    def _clear(self, player: pyglet.media.Player) -> None:
+        self._paused_players.discard(player)
+        player.pause()
+        if player.source is not None:
+            player.next_source()
+
+    def stop_voice(self) -> None:
+        if self._voice_player is not None:
+            self._clear(self._voice_player)
+
+    def shutdown(self) -> None:
+        self._cancel_fade()
+        for player in self._iter_players():
+            self._clear(player)
+            player.delete()
+        self._paused_players.clear()
+        self._gain.clear()
+        self._audio_available = False
 
     # ── 全局控制 ──────────────────────────────────────────
 
@@ -267,12 +305,12 @@ class AudioManager:
 
         assert isinstance(self._bgm_player.volume, float) # 注意：遇到第三方库注解不全的，先用断言，实在不行才用忽略
 
-        self._fade_start_vol = self._bgm_player.volume 
+        self._fade_start_mix = self._mix
         self._fade_elapsed = 0.0
         self._fade_duration = duration
         self._fade_active = True
         pyglet.clock.schedule_interval(self._fade_step, 0.05)
-        logger.debug("BGM 淡出开始: duration=%.2f from_vol=%.2f", duration, self._fade_start_vol)
+        logger.debug("BGM 淡出开始: duration=%.2f from_vol=%.2f", duration, self._fade_start_mix)
 
     def _fade_step(self, dt: float) -> None:
         """淡出的一步（由 clock 每 50ms 调用）。"""
@@ -282,15 +320,18 @@ class AudioManager:
 
         self._fade_elapsed += dt
         t = min(self._fade_elapsed / self._fade_duration, 1.0)
-        self._bgm_player.volume = self._fade_start_vol * (1.0 - t)
-
+        self._mix = t if self._crossfading else self._fade_start_mix * (1.0 - t)
+        self._apply(self._bgm_player, "bgm", self._mix)
+        if self._crossfading and self._outgoing is not None:
+            self._apply(self._outgoing, "bgm", self._outgoing_mix * (1 - t))
         if t >= 1.0:
-            self._bgm_player.pause()
-            self._bgm_player.next_source()
-            self._fade_active = False
-            pyglet.clock.unschedule(self._fade_step)
-            self._emit(_EVT_BGM_END, channel="bgm", reason="fade_out")
-            logger.debug("BGM 淡出完成")
+            self._cancel_fade()
+            if self._crossfading and self._outgoing is not None:
+                self._clear(self._outgoing)
+                self._crossfading = False
+            else:
+                self._clear(self._bgm_player)
+                self._emit(_EVT_BGM_END, channel="bgm", reason="fade_out")
 
     def _cancel_fade(self) -> None:
         """取消进行中的淡出定时器。"""
@@ -302,19 +343,25 @@ class AudioManager:
 
     def _setup_eos_handlers(self) -> None:
         """注册 on_eos 回调以便发布事件。"""
-        if self._bgm_player is not None:
+        # 监听器返回 None，让 pyglet 继续执行默认循环和队列推进。
+        def listen(player: pyglet.media.Player) -> None:
+            def on_eos() -> None:
+                if player is self._bgm_player and not player.loop:
+                    self._cancel_fade()
+                    if self._outgoing is not None:
+                        self._clear(self._outgoing)
+                    self._crossfading = False
+                    self._emit(_EVT_BGM_END, channel="bgm", reason="eos")
 
-            def _on_bgm_eos() -> None:
-                self._emit(_EVT_BGM_END, channel="bgm", reason="eos")
+            player.push_handlers(on_eos=on_eos)
 
-            self._bgm_player.on_eos = _on_bgm_eos  
-
+        for player in (self._bgm_player, self._outgoing):
+            if player is not None:
+                listen(player)
         if self._voice_player is not None:
-
-            def _on_voice_eos() -> None:
-                self._emit(_EVT_VOICE_END, channel="voice")
-
-            self._voice_player.on_eos = _on_voice_eos
+            self._voice_player.push_handlers(
+                on_eos=lambda: self._emit(_EVT_VOICE_END, channel="voice")
+            )
 
     # ── 设备检测 ──────────────────────────────────────────
 
@@ -323,6 +370,7 @@ class AudioManager:
         """探测音频设备是否可用。"""
         try:
             p = pyglet.media.Player()
+            p.delete()
             return True
         except Exception:
             return False
@@ -334,6 +382,8 @@ class AudioManager:
         players: list[pyglet.media.Player] = []
         if self._bgm_player is not None:
             players.append(self._bgm_player)
+        if self._outgoing is not None:
+            players.append(self._outgoing)
         if self._voice_player is not None:
             players.append(self._voice_player)
         players.extend(self._se_players)
