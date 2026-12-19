@@ -736,15 +736,27 @@ class Parser:
         text = token.value
         
         t = self._lexer.peek(None)
-        if t is not None and self._is_literal(t):
+        if t is not None and self._is_literal(t) and not (
+            t.type == TokenType.LITERAL and t.value == "[voice"
+        ):
             speaker = text
             text = self._lexer.next().value
+
+        voice = None
+        tag = self._lexer.peek(None)
+        if tag is not None and tag.type == TokenType.LITERAL and tag.value == "[voice":
+            self._lexer.next()
+            self._get_token(self._check_t(TokenType.COLON), self._err("语音标签缺少冒号"))
+            clip = self._get_token(self._is_literal, self._err("缺少语音文件名"))
+            if not clip.value.endswith("]") or len(clip.value) < 2:
+                raise ScriptSyntaxError("语音标签应为 [voice:文件名]")
+            voice = clip.value[:-1]
 
         self.debug_builder.append_command(
             script_debug.Command((speaker, text), c_l=token.location, p_l=t.location if t is not None else token.location)
         )
 
-        return DialogueCommand(speaker=speaker, text=text)
+        return DialogueCommand(speaker=speaker, text=text, voice=voice)
 
     def parse(self) -> Generator[Command]:
         while (t := self._lexer.peek(None)) is not None:
@@ -775,6 +787,12 @@ class Parser:
                                 yield self._if()
                             case "end":
                                 self._lexer.next()
+                            case _:
+                                logger.error("第 %d 行未知指令 @%s", t.location.srow, t.value)
+                                while (bad := self._lexer.peek(None)) is not None:
+                                    self._lexer.next()
+                                    if bad.type == TokenType.NEWLINE:
+                                        break
                     case TokenType.LITERAL | TokenType.LITERAL_STR:
                         yield self._dialogue(self._lexer.next())
                     case TokenType.NEWLINE:
