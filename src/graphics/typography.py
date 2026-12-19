@@ -10,6 +10,13 @@ _dpi = 96
 _program = None
 
 
+class _ScaledLabel(pyglet.text.Label):
+    def delete(self) -> None:
+        # 删除 GPU 对象后，Python 仍可能持有标签。切换 DPI 时不能重建这些文字。
+        _widths.pop(self, None)
+        super().delete()
+
+
 def resize_text(scale: float) -> None:
     """在窗口上下文就绪后调用。只缩放字形局部坐标，锚点和点击区域不变。"""
     global _dpi, _program
@@ -39,8 +46,12 @@ def resize_text(scale: float) -> None:
 
 def label(text: str, *, width: int | None = None, **style) -> pyglet.text.Label:
     if _program is None:
-        return pyglet.text.Label(text, width=width, **style)
-    item = pyglet.text.Label(text, width=None if width is None else round(width * _dpi / 96),
-                             dpi=_dpi, program=_program, **style)
-    _widths[item] = width
+        item = pyglet.text.Label(text, width=width, **style)
+    else:
+        item = _ScaledLabel(text, width=None if width is None else round(width * _dpi / 96),
+                            dpi=_dpi, program=_program, **style)
+        _widths[item] = width
+    # pyglet 默认按单词断行，没有空格的中文会被当成一个超长单词。
+    if width is not None and style.get("multiline"):
+        item.set_style("wrap", "char")
     return item
