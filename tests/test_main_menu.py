@@ -37,6 +37,7 @@ class TestMainMenu(unittest.TestCase):
             return m
 
         shapes_mod.Rectangle.side_effect = _make_mock_shape
+        shapes_mod.RoundedRectangle.side_effect = _make_mock_shape
         text_mod = sys.modules["pyglet.text"]
         text_mod.Label.return_value = MagicMock()
         pyg = sys.modules["pyglet"]

@@ -21,6 +21,7 @@ from pyglet.graphics import Batch, Group
 from pyglet.window import key as _key
 
 from core.events import Event, EventBus, GameState
+from .spring import INK, MUTED, PAPER, PINK, SEA, enter
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +55,7 @@ class CGGallery:
     _THUMB_W = 260
     _THUMB_H = 160
     _PADDING = 16
-    _PLACEHOLDER_COLOR = (50, 50, 60)
+    _PLACEHOLDER_COLOR = (218, 233, 242)
     _OVERLAY_COLOR = (0, 0, 0)
     _OVERLAY_ALPHA = 220
 
@@ -141,9 +142,9 @@ class CGGallery:
             if bg is None:
                 continue
             if i == self._hover_index:
-                bg.color = (80, 80, 110)
+                bg.color = (255, 213, 227)
             else:
-                bg.color = (40, 40, 60) if item.get("unlocked") else self._PLACEHOLDER_COLOR
+                bg.color = PAPER if item.get("unlocked") else self._PLACEHOLDER_COLOR
 
     def draw(self) -> None:
         """全屏查看时绘制遮罩和 CG 图像。"""
@@ -219,10 +220,10 @@ class CGGallery:
         # 背景遮罩（放在 batch 中，位于网格项之下，使主菜单背景不抢眼）
         self._grid_overlay = pyglet.shapes.Rectangle(
             x=0, y=0, width=self._width, height=self._height,
-            color=(0, 0, 0),
-            batch=self._batch, group=self._group,
+            color=PAPER,
+            batch=self._batch, group=Group(order=-1, parent=self._group),
         )
-        self._grid_overlay.opacity = 160
+        self._grid_overlay.opacity = 237
 
         start_x = _pctx(5, self._width)
         grid_w = _pctx(90, self._width)
@@ -232,16 +233,16 @@ class CGGallery:
 
         if not self._cg_list:
             self._grid_title = pyglet.text.Label(
-                "CG 画廊", font_name=_FONT, font_size=28,
+                "CG 画廊   /   GALLERY", font_name=_FONT, font_size=20, weight="bold",
                 x=self._width // 2, y=_pctx(92, self._height),
-                color=(220, 220, 240, 255),
+                color=(*PINK, 255),
                 anchor_x="center", anchor_y="center",
                 batch=self._batch, group=self._group,
             )
             self._grid_back_hint = pyglet.text.Label(
                 "ESC 返回", font_name=_FONT, font_size=12,
                 x=_pctx(95, self._width), y=_pctx(95, self._height),
-                color=(150, 150, 150, 255),
+                color=(*MUTED, 255),
                 anchor_x="right",
                 batch=self._batch, group=self._group,
             )
@@ -255,7 +256,7 @@ class CGGallery:
             cy = y_base - row * (cell_h + self._PADDING + 20)  # 20 for title
 
             # 背景矩形
-            color = (40, 40, 60) if unlocked else self._PLACEHOLDER_COLOR
+            color = PAPER if unlocked else self._PLACEHOLDER_COLOR
             bg = pyglet.shapes.Rectangle(
                 x=cx, y=cy, width=cell_w, height=cell_h,
                 color=color, batch=self._batch, group=self._group,
@@ -283,11 +284,11 @@ class CGGallery:
                             pass
 
             # 标题标签
-            title = cg.get("title", "") if unlocked else "???"
+            title = cg.get("title", "") if unlocked else f"CG  {i + 1:02d}    ·    未解锁"
             title_label = pyglet.text.Label(
                 title, font_name=_FONT, font_size=12,
                 x=cx + cell_w // 2, y=cy - 16,
-                color=(200, 200, 200, 255) if unlocked else (100, 100, 100, 255),
+                color=(*INK, 255) if unlocked else (*MUTED, 255),
                 anchor_x="center", anchor_y="top",
                 width=cell_w,
                 batch=self._batch, group=self._group,
@@ -311,9 +312,9 @@ class CGGallery:
 
         # 标题
         self._grid_title = pyglet.text.Label(
-            "CG 画廊", font_name=_FONT, font_size=28,
+            "CG 画廊   /   GALLERY", font_name=_FONT, font_size=20, weight="bold",
             x=self._width // 2, y=_pctx(92, self._height),
-            color=(220, 220, 240, 255),
+            color=(*PINK, 255),
             anchor_x="center", anchor_y="center",
             batch=self._batch, group=self._group,
         )
@@ -322,7 +323,7 @@ class CGGallery:
         self._grid_back_hint = pyglet.text.Label(
             "ESC 返回", font_name=_FONT, font_size=12,
             x=_pctx(95, self._width), y=_pctx(95, self._height),
-            color=(150, 150, 150, 255),
+            color=(*MUTED, 255),
             anchor_x="right",
             batch=self._batch, group=self._group,
         )
@@ -455,7 +456,7 @@ class CGGallery:
         self._back_hint = pyglet.text.Label(
             "ESC / 点击空白返回", font_name=_FONT, font_size=12,
             x=_pctx(95, self._width), y=_pctx(95, self._height),
-            color=(150, 150, 150, 255),
+            color=(*MUTED, 255),
             anchor_x="right",
         )
 
@@ -534,10 +535,10 @@ class MusicRoom:
     """
 
     _ROW_H = 48
-    _ENTRY_COLOR = (30, 30, 50)
+    _ENTRY_COLOR = PAPER
     _ENTRY_ALPHA = 200
-    _HOVER_COLOR = (60, 60, 100)
-    _PLAYING_COLOR = (80, 60, 40)
+    _HOVER_COLOR = (254, 220, 233)
+    _PLAYING_COLOR = (191, 237, 240)
 
     def __init__(
         self,
@@ -568,6 +569,8 @@ class MusicRoom:
         self._progress: float = 0.0
 
         self._back_hint: pyglet.text.Label | None = None
+        self._wash: pyglet.shapes.Rectangle | None = None
+        self._heading: pyglet.text.Label | None = None
 
     # ── 生命周期 ──────────────────────────────────────────
 
@@ -583,6 +586,7 @@ class MusicRoom:
 
     def show(self) -> None:
         """进入音乐欣赏。"""
+        self._age = 0.0
         self._build_list()
 
     def hide(self) -> None:
@@ -592,10 +596,12 @@ class MusicRoom:
 
     def update(self, dt: float) -> None:
         """更新进度条和悬停高亮。"""
+        self._age += dt
         for i, item in enumerate(self._row_items):
             bg = item.get("bg")
             if bg is None:
                 continue
+            bg.opacity = round(247 * enter((self._age - i * .035) / .3))
             if i == self._playing_index:
                 bg.color = self._PLAYING_COLOR
             elif i == self._hover_index:
@@ -672,26 +678,34 @@ class MusicRoom:
     def _build_list(self) -> None:
         """构建曲目列表。"""
         self._cleanup_list()
+        self._wash = pyglet.shapes.Rectangle(
+            0, 0, self._width, self._height, color=(219, 237, 247),
+            batch=self._batch, group=Group(order=-1, parent=self._group))
+        self._wash.opacity = 222
+        self._heading = pyglet.text.Label(
+            "音乐欣赏   /   MUSIC", x=self._width // 2, y=self._height - 60,
+            anchor_x="center", font_name=_FONT, font_size=20, weight="bold",
+            color=(*PINK, 255), batch=self._batch, group=self._group)
 
         list_x = _pctx(10, self._width)
         list_w = _pctx(80, self._width)
-        y = self._height - _pctx(15, self._height)
+        y = self._height - _pctx(22, self._height)
 
         for i, track in enumerate(self._tracks):
             unlocked = self._flags.get(track.get("unlock_flag", ""), False)
             row_y = y - i * (self._ROW_H + 4)
 
-            bg = pyglet.shapes.Rectangle(
-                x=list_x, y=row_y, width=list_w, height=self._ROW_H,
+            bg = pyglet.shapes.RoundedRectangle(
+                radius=16, x=list_x, y=row_y, width=list_w, height=self._ROW_H,
                 color=self._ENTRY_COLOR,
                 batch=self._batch, group=self._group,
             )
             bg.opacity = self._ENTRY_ALPHA
 
-            display_name = track.get("title", "???") if unlocked else "???"
-            name_color = (255, 255, 255, 255) if unlocked else (100, 100, 100, 255)
+            display_name = track.get("title", "") if unlocked else "未解锁"
+            name_color = (*INK, 255) if unlocked else (*MUTED, 255)
             name_label = pyglet.text.Label(
-                display_name, font_name=_FONT, font_size=18,
+                f"{i+1:02d}     /     {display_name}", font_name=_FONT, font_size=15,
                 x=list_x + 16, y=row_y + self._ROW_H // 2,
                 color=name_color,
                 anchor_y="center",
@@ -699,11 +713,11 @@ class MusicRoom:
             )
 
             # 播放/暂停图标
-            icon_text = "▶" if unlocked else ""
+            icon_text = "▶" if unlocked else "LOCKED"
             icon_label = pyglet.text.Label(
-                icon_text, font_name=_FONT, font_size=16,
+                icon_text, font_name=_FONT, font_size=10,
                 x=list_x + list_w - 32, y=row_y + self._ROW_H // 2,
-                color=(180, 200, 180, 255),
+                color=(*SEA, 255),
                 anchor_x="right", anchor_y="center",
                 batch=self._batch, group=self._group,
             )
@@ -735,14 +749,14 @@ class MusicRoom:
         self._back_hint = pyglet.text.Label(
             "ESC 返回", font_name=_FONT, font_size=12,
             x=_pctx(95, self._width), y=_pctx(95, self._height),
-            color=(150, 150, 150, 255),
-            anchor_x="right",
+            color=(*MUTED, 255),
+            anchor_x="right", batch=self._batch, group=self._group,
         )
 
     def _apply_scroll(self) -> None:
         list_x = _pctx(10, self._width)
         list_w = _pctx(80, self._width)
-        y_base = self._height - _pctx(15, self._height)
+        y_base = self._height - _pctx(22, self._height)
         for i, item in enumerate(self._row_items):
             row_y = y_base - i * (self._ROW_H + 4) + self._scroll_offset
             bg = item.get("bg")
@@ -763,6 +777,12 @@ class MusicRoom:
                 pb.y = row_y + 2
 
     def _cleanup_list(self) -> None:
+        if self._wash:
+            self._wash.delete()
+            self._wash = None
+        if self._heading:
+            self._heading.delete()
+            self._heading = None
         for item in self._row_items:
             for key in ("bg", "name_label", "icon_label", "progress_bar"):
                 obj = item.get(key)
@@ -787,9 +807,9 @@ class CharacterViewer:
     点击部件区域切换变体，支持拖拽切换和截图。
     """
 
-    _PANEL_COLOR = (20, 20, 40)
+    _PANEL_COLOR = PAPER
     _PANEL_ALPHA = 220
-    _BUTTON_COLOR = (60, 60, 80)
+    _BUTTON_COLOR = SEA
 
     def __init__(
         self,
@@ -802,6 +822,7 @@ class CharacterViewer:
     ) -> None:
         self._batch = batch
         self._group = ui_group
+        self._stage: pyglet.shapes.Rectangle | None = None
         self._sprite_group: Group = pyglet.graphics.Group(order=3)  # FRONT 层，低于 UI
         self._width = width
         self._height = height
@@ -842,6 +863,10 @@ class CharacterViewer:
 
     def show(self) -> None:
         """进入立绘鉴赏。"""
+        self._stage = pyglet.shapes.Rectangle(
+            0, 0, self._width, self._height, color=(233, 246, 250),
+            batch=self._batch, group=Group(order=2))
+        self._stage.opacity = 255
         keys = list(self._characters.keys())
         if keys:
             self._current_char = keys[0]
@@ -853,9 +878,14 @@ class CharacterViewer:
         """退出立绘鉴赏。"""
         self._cleanup_sprites()
         self._cleanup_ui()
+        if self._stage:
+            self._stage.delete()
+            self._stage = None
 
     def update(self, dt: float) -> None:
-        """空 —— 纯交互驱动。"""
+        if self._current_sprite is not None:
+            self._age += dt
+            self._current_sprite.opacity = round(255 * enter(self._age / .25))
 
     # ── 输入 ──────────────────────────────────────────────
 
@@ -917,9 +947,15 @@ class CharacterViewer:
         if not variants:
             return
         current = self._part_selections.get(part_name, 0)
-        self._part_selections[part_name] = (current + 1) % len(variants)
+        next_index = (current + 1) % len(variants)
+        if self._rm.get_image(variants[next_index]) is None:
+            if self._status_label:
+                self._status_label.text = f"缺少{part_name}图片，已保留当前立绘"
+            return
+        self._part_selections[part_name] = next_index
         self._active_part = part_name
         self._refresh_part(part_name)
+        self._build_ui()
 
     # ── 显示更新 ──────────────────────────────────────────
 
@@ -959,8 +995,6 @@ class CharacterViewer:
         if variant_idx >= len(variants):
             return
 
-        center_x = self._width // 2
-        center_y = self._height // 2
         img_path = variants[variant_idx]
         img = self._rm.get_image(img_path)
         if img is None:
@@ -969,11 +1003,13 @@ class CharacterViewer:
         sprite: pyglet.sprite.Sprite | None = None
         try:
             sprite = pyglet.sprite.Sprite(
-                img, x=center_x, y=center_y,
+                img, x=0, y=0,
                 batch=self._batch, group=self._sprite_group,
             )
-            sprite.x = center_x - img.width / 2
-            sprite.y = center_y - img.height / 2
+            self._age = 0.0
+            sprite.scale = min(self._height * .91 / img.height, self._width * .72 / img.width)
+            sprite.x = self._width * .59 - sprite.width / 2
+            sprite.y = 0
         except Exception:
             if sprite is not None:
                 try:
@@ -1029,7 +1065,7 @@ class CharacterViewer:
         self._title_label = pyglet.text.Label(
             "立绘鉴赏", font_name=_FONT, font_size=20,
             x=panel_w // 2, y=_pctx(95, self._height),
-            color=(220, 220, 240, 255),
+            color=(*PINK, 255),
             anchor_x="center", anchor_y="center",
             batch=self._batch, group=self._group,
         )
@@ -1044,7 +1080,7 @@ class CharacterViewer:
             char_data = self._characters.get(char_id, {})
             name = char_data.get("name", char_id)
             selected = char_id == self._current_char
-            color = (120, 140, 200) if selected else self._BUTTON_COLOR
+            color = PINK if selected else self._BUTTON_COLOR
             rect = pyglet.shapes.Rectangle(
                 x=btn_x, y=btn_y, width=btn_w, height=btn_h,
                 color=color,
@@ -1072,12 +1108,12 @@ class CharacterViewer:
             # 当前变体名称
             idx = self._part_selections.get(part_name, 0)
             variants = parts.get(part_name, [])
-            current_variant = variants[idx].split("/")[-1] if idx < len(variants) else "—"
+            current_variant = f"{part_name}    {idx+1} / {len(variants)}"
             variant_label = pyglet.text.Label(
                 current_variant, font_name=_FONT, font_size=12,
                 x=part_btn_x + 8, y=part_btn_y - 5,
                 width=btn_w - 16,
-                color=(150, 150, 150, 255),
+                color=(*MUTED, 255),
                 batch=self._batch, group=self._group,
             )
             # 切换按钮
@@ -1097,7 +1133,7 @@ class CharacterViewer:
                 "rect": cycle_btn, "label": cycle_label,
                 "part": part_name, "variant_label": variant_label,
             })
-            part_btn_y -= 50
+            part_btn_y -= 71
 
         # 截图按钮
         ss_x = _pctx(2, self._width)
@@ -1120,7 +1156,7 @@ class CharacterViewer:
             "", font_name=_FONT, font_size=12,
             x=ss_x + btn_w + 16, y=ss_y + 18,
             width=self._width - ss_x - btn_w - 24,
-            color=(180, 180, 180, 255),
+            color=(*INK, 255),
             anchor_y="center",
             batch=self._batch, group=self._group,
         )
@@ -1129,8 +1165,8 @@ class CharacterViewer:
         self._back_hint = pyglet.text.Label(
             "ESC 返回", font_name=_FONT, font_size=12,
             x=_pctx(95, self._width), y=_pctx(95, self._height),
-            color=(150, 150, 150, 255),
-            anchor_x="right",
+            color=(*MUTED, 255),
+            anchor_x="right", batch=self._batch, group=self._group,
         )
 
     def _cleanup_sprites(self) -> None:

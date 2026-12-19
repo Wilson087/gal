@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import logging
 from functools import partial
+from math import sin
+from .spring import INK, MUTED, SEA, PINK, PAPER, WHITE, enter, approach, tint
 from abc import ABC, abstractmethod
 from typing import Any, Callable
 
@@ -119,7 +121,13 @@ class DialogBox(UIElement):
         self._event_bus = event_bus
 
         # pyglet 对象（hide 时 delete，show_text 时重建）
-        self._box: pyglet.shapes.Rectangle | None = None
+        self._box: pyglet.shapes.RoundedRectangle | None = None
+        self._badge: pyglet.shapes.RoundedRectangle | None = None
+        self._tools: list[pyglet.text.Label] = []
+        self._age = self._fraction = 0.0
+        self.auto = False
+        self._auto_time = 0.0
+        self._tool_hover = -1
         self._name_label: pyglet.text.Label | None = None
         self._text_label: pyglet.text.Label | None = None
         self._indicator: pyglet.text.Label | None = None
@@ -152,6 +160,7 @@ class DialogBox(UIElement):
                 "text": self._full_text,
             })
 
+        self._fraction = self._auto_time = 0.0
         self._current_speaker = name
         self._full_text = text
         self._visible_chars = 0
@@ -162,7 +171,7 @@ class DialogBox(UIElement):
         self._visible = True
         self._ensure_objects()
         if self._name_label:
-            self._name_label.text = name if name else ""
+            self._name_label.text = name or "旁 白"
         if self._text_label:
             self._text_label.text = ""
         if self._indicator:
@@ -173,15 +182,28 @@ class DialogBox(UIElement):
         if not self._visible:
             return
 
+        self._age += dt
+        if self._box and self._age - dt < .32:
+            self._box.opacity = round(170 + 66 * enter(self._age / .32))
+        if self._indicator:
+            self._indicator.y = 53 + 3 * sin(self._age * 5)
         if self._finished:
+            self._auto_time += dt
+            if self.auto and self._auto_time >= 1.4 + len(self._full_text) * .045:
+                self._auto_time = 0
+                self.handle_click(0, 0)
             self._indicator_timer += dt
             if self._indicator_timer >= 0.5:
                 self._indicator_timer -= 0.5
                 self._indicator_visible = not self._indicator_visible
                 if self._indicator:
-                    self._indicator.text = "▼" if self._indicator_visible else ""
+                    self._indicator.text = "▼"
+                    self._indicator.opacity = 255 if self._indicator_visible else 155
         else:
-            self._visible_chars += int(dt * self._chars_per_second)
+            self._fraction += dt * self._chars_per_second
+            count = int(self._fraction + 1e-9)
+            self._fraction -= count
+            self._visible_chars += count
             if self._visible_chars >= len(self._full_text):
                 self._visible_chars = len(self._full_text)
                 self._finished = True
@@ -239,6 +261,7 @@ class DialogBox(UIElement):
                 "speaker": self._current_speaker,
                 "text": self._full_text,
             })
+        self.auto = False
         self._visible = False
         self._delete_objects()
 
@@ -249,52 +272,64 @@ class DialogBox(UIElement):
 
     def _ensure_objects(self) -> None:
         """确保 pyglet 对象存在（幂等）。"""
-        bw = pct_x(90, self._width)
-        bh = pct_y(23, self._height)
-        bx = pct_x(5, self._width)
-        by = pct_y(3, self._height)
+        if self._box is not None:
+            return
+        self._age = 0
+        w = self._width
+        x, y = round(.055 * w), 29
+        back = Group(order=0, parent=self._group)
+        front = Group(order=1, parent=self._group)
+        text = Group(order=2, parent=self._group)
+        self._box = pyglet.shapes.RoundedRectangle(
+            x=x, y=y, width=w - 2 * x, height=158, radius=22,
+            color=PAPER, batch=self._batch, group=back)
+        self._box.opacity = 170
+        self._badge = pyglet.shapes.RoundedRectangle(
+            x=x + 30, y=166, width=184, height=43, radius=21,
+            color=PINK, batch=self._batch, group=front)
+        self._name_label = pyglet.text.Label(
+            self._current_speaker or "旁 白", font_name=self._font_name, font_size=16,
+            weight="bold", x=x + 122, y=188, anchor_x="center", anchor_y="center",
+            color=(*WHITE, 255), batch=self._batch, group=text)
+        self._text_label = pyglet.text.Label(
+            self._full_text[:self._visible_chars], font_name=self._font_name, font_size=18,
+            x=x + 48, y=149, anchor_y="top", color=(*INK, 255),
+            width=w - 2 * x - 96, multiline=True, batch=self._batch, group=text)
+        self._indicator = pyglet.text.Label(
+            "", font_name=self._font_name, font_size=14, x=w-x-42, y=53,
+            color=(*PINK, 255), anchor_x="center", batch=self._batch, group=text)
+        for index, title in enumerate(("自动", "回看", "设置", "隐藏")):
+            self._tools.append(pyglet.text.Label(
+                title, font_name=self._font_name, font_size=12, weight="bold",
+                x=w-x-343+index*76, y=55, anchor_x="center", anchor_y="center",
+                color=(*MUTED, 255), batch=self._batch, group=text))
+        self.hover_tool(-1)
 
-        if self._box is None:
-            self._box = pyglet.shapes.Rectangle(
-                x=bx, y=by, width=bw, height=bh,
-                color=(20, 20, 40), batch=self._batch, group=self._group,
-            )
-            self._box.opacity = 220
+    def tool_at(self, x: float, y: float) -> int:
+        start = self._width - round(.055 * self._width) - 343
+        i = round((x - start) / 76)
+        if 0 <= i < len(self._tools) and abs(x-start-i*76) < 33 and 37 <= y <= 73:
+            return i
+        return -1
 
-        nx = pct_x(8, self._width)
-        ny = by + bh - pct_y(4, self._height)
-        if self._name_label is None:
-            self._name_label = pyglet.text.Label(
-                "", font_name=self._font_name, font_size=self._font_size,
-                x=nx, y=ny, color=(180, 200, 255, 255),
-                batch=self._batch, group=self._group,
-            )
+    def hover_tool(self, index: int) -> None:
+        self._tool_hover = index
+        for i, label in enumerate(self._tools):
+            label.color = (*(PINK if index == i or (i == 0 and self.auto) else MUTED), 255)
+            label.y = 58 if index == i else 55
 
-        tx = pct_x(10, self._width)
-        ty = by + pct_y(10, self._height)
-        if self._text_label is None:
-            self._text_label = pyglet.text.Label(
-                "", font_name=self._font_name, font_size=self._font_size,
-                x=tx, y=ty, color=(255, 255, 255, 255),
-                width=bw - pct_x(10, self._width),
-                batch=self._batch, group=self._group,
-            )
-
-        ix = bx + bw - pct_x(3, self._width)
-        iy = by + pct_y(1, self._height)
-        if self._indicator is None:
-            self._indicator = pyglet.text.Label(
-                "", font_name=self._font_name, font_size=16,
-                x=ix, y=iy, color=(255, 255, 255, 255),
-                anchor_x="right",
-                batch=self._batch, group=self._group,
-            )
+    def conceal(self) -> None:
+        """临时隐藏文字，不推进剧情或向历史重复写入。"""
+        self._visible = False
+        self._delete_objects()
 
     def _delete_objects(self) -> None:
-        """删除所有 pyglet 对象。"""
-        for obj in (self._box, self._name_label, self._text_label, self._indicator):
+        for obj in (self._box, self._badge, self._name_label, self._text_label,
+                    self._indicator, *self._tools):
             if obj is not None:
                 obj.delete()
+        self._badge = None
+        self._tools.clear()
         self._box = None
         self._name_label = None
         self._text_label = None
@@ -312,11 +347,7 @@ class ChoiceMenu(UIElement):
     """
 
     # 颜色常量
-    _COLOR_NORMAL = (41, 83, 96)
-    _COLOR_HOVER = (100, 120, 180)
-    _COLOR_SELECTED = (80, 140, 200)
-    _ALPHA_NORMAL = 200
-    _ALPHA_HIGHLIGHT = 220
+    _COLOR_NORMAL = PAPER
 
     def __init__(
         self,
@@ -340,7 +371,7 @@ class ChoiceMenu(UIElement):
         self._choices: list[tuple[str, Any]] = []
         self._selected_index: int = 0
         self._hover_index: int = -1
-        self._buttons: list[tuple[pyglet.shapes.Rectangle, pyglet.text.Label]] = []
+        self._buttons: list[tuple[pyglet.shapes.RoundedRectangle, pyglet.text.Label]] = []
 
     # ── 公开方法 ──────────────────────────────────────────
 
@@ -354,8 +385,11 @@ class ChoiceMenu(UIElement):
             self._choices = choices
         self._selected_index = -1
         self._hover_index = -1
+        self._age = 0.0
+        self._focus = [0.0] * len(self._choices)
         self._visible = True
         self._build_buttons()
+        self.update(0.0)
 
     def hide(self) -> None:
         """隐藏并清理按钮。"""
@@ -366,18 +400,16 @@ class ChoiceMenu(UIElement):
         """更新按钮高亮状态。"""
         if not self._visible:
             return
-        for i, (rect, _label) in enumerate(self._buttons):
-            if i == self._selected_index or i == self._hover_index:
-                if i == self._selected_index and i == self._hover_index:
-                    rect.color = self._COLOR_SELECTED
-                elif i == self._selected_index:
-                    rect.color = self._COLOR_SELECTED
-                else:
-                    rect.color = self._COLOR_HOVER
-                rect.opacity = self._ALPHA_HIGHLIGHT
-            else:
-                rect.color = self._COLOR_NORMAL
-                rect.opacity = self._ALPHA_NORMAL
+        self._age += dt
+        for i, (rect, label) in enumerate(self._buttons):
+            active = i in (self._selected_index, self._hover_index)
+            level = self._focus[i] = approach(self._focus[i], active, dt)
+            alpha = enter((self._age - i * .055) / .28)
+            rect.x = int((self._width - rect.width) / 2 - 35 * (1 - alpha) + 10 * level)
+            label.x = rect.x + rect.width // 2
+            rect.color = tint(PAPER, PINK, level)
+            rect.opacity = round(242 * alpha)
+            label.color = (*tint(INK, WHITE, level), round(255 * alpha))
 
     def handle_key(self, direction: int) -> None:
         """键盘上下选择。
@@ -387,6 +419,7 @@ class ChoiceMenu(UIElement):
         """
         if not self._choices:
             return
+        self._hover_index = -1
         self._selected_index = max(
             0, min(len(self._choices) - 1, self._selected_index + direction)
         )
@@ -434,20 +467,20 @@ class ChoiceMenu(UIElement):
             return
 
         btn_w = pct_x(50, self._width)
-        btn_h = 48
-        spacing = 8
+        btn_h = 52
+        spacing = 13
         total_h = n * btn_h + (n - 1) * spacing
         start_y = (self._height // 2) + (total_h // 2) - btn_h
         start_x = (self._width - btn_w) // 2
 
         for i, (text, _tag) in enumerate(self._choices):
             by = start_y - i * (btn_h + spacing)
-            rect = pyglet.shapes.Rectangle(
-                x=start_x, y=by, width=btn_w, height=btn_h,
-                color=self._COLOR_NORMAL if i != 0 else self._COLOR_SELECTED,
+            rect = pyglet.shapes.RoundedRectangle(
+                radius=26, x=start_x, y=by, width=btn_w, height=btn_h,
+                color=self._COLOR_NORMAL,
                 batch=self._batch, group=self._group,
             )
-            rect.opacity = self._ALPHA_HIGHLIGHT if i == 0 else self._ALPHA_NORMAL
+            rect.opacity = 0
 
             label = pyglet.text.Label(
                 text, font_name=self._font_name, font_size=self._font_size,
@@ -495,6 +528,7 @@ class BacklogViewer(UIElement):
         self._font_size = font_size
 
         self._overlay: pyglet.shapes.Rectangle | None = None
+        self._header: pyglet.text.Label | None = None
         self._entry_labels: list[pyglet.text.Label] = []
         self._entries: list[dict[str, str]] = []
         self._scroll_offset: float = 0.0
@@ -559,42 +593,44 @@ class BacklogViewer(UIElement):
         return True
 
     def draw(self) -> None:
-        """绘制遮罩（overlay 不在 Batch 中，需手动绘制）。"""
-        if self._overlay is not None and self._visible:
-            self._overlay.draw()
-
-    # ── 内部 ──────────────────────────────────────────────
+        """背景与文字由 Batch 分层绘制。"""
 
     def _ensure_overlay(self) -> None:
         if self._overlay is not None:
             return
         self._overlay = pyglet.shapes.Rectangle(
-            x=0, y=0, width=self._width, height=self._height,
-            color=(0, 0, 0),
-        )
-        self._overlay.opacity = 180
+            0, 0, self._width, self._height, color=PAPER, batch=self._batch,
+            group=Group(order=-1, parent=self._group))
+        self._overlay.opacity = 245
+        self._header = pyglet.text.Label(
+            "对话回看   /   HISTORY" if self._entries else "对话回看   /   暂无历史记录",
+            x=self._content_left, y=self._height - 54, font_name=self._font_name,
+            font_size=19, weight="bold", color=(*PINK, 255), batch=self._batch, group=self._group)
 
     def _delete_overlay(self) -> None:
         if self._overlay is not None:
             self._overlay.delete()
             self._overlay = None
+        if self._header:
+            self._header.delete()
+            self._header = None
 
     def _rebuild_labels(self) -> None:
         self._delete_labels()
 
-        line_h = self._font_size + 12
+        line_h = 76
         # 内容区域从 content_top 向下排列
         y = self._content_top - line_h
 
-        for entry in self._entries:
-            speaker = entry.get("speaker", "")
+        for entry in reversed(self._entries):
+            speaker = entry.get("speaker", "") or "旁白"
             text = entry.get("text", "")
 
             # 说话人标签
             name_label = pyglet.text.Label(
-                speaker, font_name=self._font_name, font_size=self._font_size,
+                speaker, font_name=self._font_name, font_size=15, anchor_y="top",
                 x=self._content_left, y=y,
-                color=(180, 200, 255, 255),
+                color=(*SEA, 255),
                 batch=self._batch, group=self._group,
             )
             self._entry_labels.append(name_label)
@@ -602,9 +638,9 @@ class BacklogViewer(UIElement):
             # 对话文本标签
             text_x = self._content_left + pct_x(15, self._width)
             text_label = pyglet.text.Label(
-                text, font_name=self._font_name, font_size=self._font_size,
+                text, font_name=self._font_name, font_size=15, anchor_y="top",
                 x=text_x, y=y,
-                color=(255, 255, 255, 255),
+                color=(*INK, 255), multiline=True,
                 width=self._content_right - text_x,
                 batch=self._batch, group=self._group,
             )
@@ -616,15 +652,17 @@ class BacklogViewer(UIElement):
         total_lines = len(self._entry_labels) // 2  # 每条对话有 2 个标签
         total_height = max(0, total_lines * line_h)
         visible_height = self._content_top - self._content_bottom
-        self._max_scroll = max(0.0, total_height - visible_height)
+        self._max_scroll = max(0.0, total_height - visible_height + line_h)
+        self._apply_scroll()
 
     def _apply_scroll(self) -> None:
         """将滚动偏移应用到所有标签。"""
-        line_h = self._font_size + 12
+        line_h = 76
         y_base = self._content_top - line_h + self._scroll_offset
         for i, label in enumerate(self._entry_labels):
             entry_idx = i // 2
             label.y = y_base - entry_idx * line_h
+            label.visible = self._content_bottom <= label.y <= self._content_top
 
     def _delete_labels(self) -> None:
         for label in self._entry_labels:
@@ -647,7 +685,7 @@ class _Slider:
         self,
         name: str,
         bar: pyglet.shapes.Rectangle,
-        handle: pyglet.shapes.Rectangle,
+        handle: pyglet.shapes.RoundedRectangle,
         label: pyglet.text.Label,
         value_label: pyglet.text.Label,
         min_val: float,
@@ -718,9 +756,9 @@ class SettingsPanel(UIElement):
     以实时调整音量和全屏。
     """
 
-    _PANEL_COLOR = (21, 32, 49)
+    _PANEL_COLOR = PAPER
     _PANEL_ALPHA = 247
-    _BUTTON_COLOR = (41, 83, 96)
+    _BUTTON_COLOR = SEA
     _BUTTON_ALPHA = 245
 
     def __init__(
@@ -730,7 +768,7 @@ class SettingsPanel(UIElement):
         width: int,
         height: int,
         font_name: str | None = None,
-        font_size: int = 20,
+        font_size: int = 15,
         audio_manager: Any = None,
         window: Any = None,
     ) -> None:
@@ -744,7 +782,10 @@ class SettingsPanel(UIElement):
         self._audio = audio_manager
         self._window = window
 
-        self._panel_bg: pyglet.shapes.Rectangle | None = None
+        self._panel_bg: pyglet.shapes.RoundedRectangle | None = None
+        self._shade: pyglet.shapes.Rectangle | None = None
+        self._fills: dict[str, pyglet.shapes.Rectangle] = {}
+        self._age = 0.0
         self._title_label: pyglet.text.Label | None = None
         self.preferences = Preferences()
         self._close_pos = (0, 0)
@@ -752,7 +793,7 @@ class SettingsPanel(UIElement):
         self._sliders: dict[str, _Slider] = {}
         self._dragging_slider: str | None = None
 
-        self._fullscreen_btn_rect: pyglet.shapes.Rectangle | None = None
+        self._fullscreen_btn_rect: pyglet.shapes.RoundedRectangle | None = None
         self._fullscreen_btn_label: pyglet.text.Label | None = None
 
         # 文本速度回调（由 UIManager 注入）
@@ -788,7 +829,17 @@ class SettingsPanel(UIElement):
             self._on_hide_callback()
 
     def update(self, dt: float) -> None:
-        """空 —— 设置面板是纯交互驱动。"""
+        if not self._visible:
+            return
+        self._age += dt
+        if self._shade:
+            self._shade.opacity = round(115 * enter(self._age / .25))
+        for i, (name, slider) in enumerate(self._sliders.items()):
+            t = enter((self._age - .025 * i) / .32)
+            ratio = (slider.current - slider.min_val) / (slider.max_val - slider.min_val)
+            self._fills[name].width = slider.bar.width * ratio * t
+            slider.handle.color = PINK if self._dragging_slider == name else SEA
+            slider.label.opacity = slider.value_label.opacity = round(255 * t)
 
     def handle_click(self, x: float, y: float) -> bool:
         """处理点击：全屏按钮 / 滑块 / 滑轨 / 面板外关闭。
@@ -817,6 +868,7 @@ class SettingsPanel(UIElement):
         # 3. 滑轨点击（跳到对应位置）
         for name, slider in self._sliders.items():
             if slider.hit_bar(x, y):
+                self._dragging_slider = name
                 slider.set_value_from_x(x)
                 return True
 
@@ -856,25 +908,31 @@ class SettingsPanel(UIElement):
         px = (self._width - pw) // 2
         py = (self._height - ph) // 2
 
-        self._panel_bg = pyglet.shapes.Rectangle(
+        self._age = 0
+        self._shade = pyglet.shapes.Rectangle(
+            0, 0, self._width, self._height, color=INK, batch=self._batch,
+            group=Group(order=-2, parent=self._group))
+        self._shade.opacity = 0
+        self._panel_bg = pyglet.shapes.RoundedRectangle(
+            radius=30,
             x=px, y=py, width=pw, height=ph,
-            color=self._PANEL_COLOR, batch=self._batch, group=self._group,
+            color=self._PANEL_COLOR, batch=self._batch, group=Group(order=-1, parent=self._group),
         )
         self._panel_bg.opacity = self._PANEL_ALPHA
 
         self._title_label = pyglet.text.Label(
-            "设  置", font_name=self._font_name, font_size=26,
-            x=px + pw // 2, y=py + ph - pct_y(5, self._height),
-            color=(255, 255, 255, 255),
-            anchor_x="center", anchor_y="center",
+            "系统设置   /   CONFIG", font_name=self._font_name, font_size=19, weight="bold",
+            x=px + 38, y=py + ph - pct_y(6, self._height),
+            color=(*PINK, 255),
+            anchor_x="left", anchor_y="center",
             batch=self._batch, group=self._group,
         )
 
-        self._close_pos = (px + pw - 32, py + ph - pct_y(5, self._height))
+        self._close_pos = (px + pw - 32, py + ph - pct_y(6, self._height))
         self._close_hint = pyglet.text.Label(
             "Esc  返回", font_name=self._font_name, font_size=13,
             x=self._close_pos[0], y=self._close_pos[1],
-            anchor_x="right", anchor_y="center", color=(160, 224, 215, 255),
+            anchor_x="right", anchor_y="center", color=(*MUTED, 255),
             batch=self._batch, group=self._group,
         )
         # 滑块
@@ -888,13 +946,18 @@ class SettingsPanel(UIElement):
                 partial(self._change, key),
             )
 
+            bar = self._sliders[key].bar
+            self._fills[key] = pyglet.shapes.Rectangle(
+                bar.x, bar.y, 0, bar.height, color=(93, 203, 206), batch=self._batch,
+                group=Group(order=1, parent=self._group))
         # 全屏按钮
         btn_w = pct_x(20, self._width)
         btn_h = 36
         btn_x = px + (pw - btn_w) // 2
         btn_y = py + pct_y(3, self._height)
 
-        self._fullscreen_btn_rect = pyglet.shapes.Rectangle(
+        self._fullscreen_btn_rect = pyglet.shapes.RoundedRectangle(
+            radius=18,
             x=btn_x, y=btn_y, width=btn_w, height=btn_h,
             color=self._BUTTON_COLOR, batch=self._batch, group=self._group,
         )
@@ -919,37 +982,37 @@ class SettingsPanel(UIElement):
         """构建一个滑块（bar + handle + label + value_label）。"""
         label_x = px + pct_x(5, pw)
         bar_x = px + pct_x(28, pw)
-        bar_w = int(pw * 0.45)
+        bar_w = int(pw * 0.52)
         bar_h = 5
-        handle_w = 12
-        handle_h = 24
+        handle_w = handle_h = 19
 
         lbl = pyglet.text.Label(
             label_text, font_name=self._font_name, font_size=self._font_size,
             x=label_x, y=sy + bar_h // 2,
-            color=(220, 220, 220, 255),
+            color=(*INK, 255),
             anchor_y="center",
             batch=self._batch, group=self._group,
         )
 
         bar = pyglet.shapes.Rectangle(
             x=bar_x, y=sy, width=bar_w, height=bar_h,
-            color=(80, 80, 100), batch=self._batch, group=self._group,
+            color=(215, 230, 237), batch=self._batch, group=self._group,
         )
 
         t = (current - min_val) / (max_val - min_val)
         handle_x = int(bar_x + t * bar_w - handle_w / 2)
         handle_y = sy + (bar_h - handle_h) // 2
-        handle = pyglet.shapes.Rectangle(
+        handle = pyglet.shapes.RoundedRectangle(
+            radius=9,
             x=handle_x, y=handle_y, width=handle_w, height=handle_h,
-            color=(115, 223, 208), batch=self._batch, group=self._group,
+            color=SEA, batch=self._batch, group=Group(order=2, parent=self._group),
         )
 
-        val_x = bar_x + bar_w + pct_x(2, pw)
+        val_x = bar_x + bar_w + pct_x(6, pw)
         val_lbl = pyglet.text.Label(
             "", font_name=self._font_name, font_size=self._font_size,
             x=val_x, y=sy + bar_h // 2,
-            color=(200, 200, 200, 255),
+            color=(*SEA, 255),
             anchor_y="center",
             batch=self._batch, group=self._group,
         )
@@ -997,11 +1060,13 @@ class SettingsPanel(UIElement):
             slider.delete()
         self._sliders.clear()
         for obj in (
-            self._panel_bg, self._title_label, self._close_hint,
+            self._shade, *self._fills.values(), self._panel_bg, self._title_label, self._close_hint,
             self._fullscreen_btn_rect, self._fullscreen_btn_label,
         ):
             if obj is not None:
                 obj.delete()
+        self._fills.clear()
+        self._shade = None
         self._panel_bg = None
         self._close_hint = None
         self._title_label = None
@@ -1038,17 +1103,18 @@ class UIManager:
         self._event_bus = event_bus
 
         # 创建 4 个 UI 组件（显式传入 font_name 以避免 DirectWrite bug）
+        self._concealed = False
         self.dialog = DialogBox(
-            batch, ui_group, width, height, font_name=font_name, event_bus=event_bus,
+            batch, Group(order=1, parent=ui_group), width, height, font_name=font_name, event_bus=event_bus,
         )
         self.choice = ChoiceMenu(
-            batch, ui_group, width, height, font_name=font_name, event_bus=event_bus,
+            batch, Group(order=2, parent=ui_group), width, height, font_name=font_name, event_bus=event_bus,
         )
         self.backlog = BacklogViewer(
-            batch, ui_group, width, height, font_name=font_name,
+            batch, Group(order=3, parent=ui_group), width, height, font_name=font_name,
         )
         self.settings = SettingsPanel(
-            batch, ui_group, width, height, font_name=font_name,
+            batch, Group(order=4, parent=ui_group), width, height, font_name=font_name,
             audio_manager=audio_manager, window=window,
         )
 
@@ -1060,22 +1126,29 @@ class UIManager:
         event_bus.on(Event.KEY_PRESS, self._on_key)
         event_bus.on("scroll", self._on_scroll)
 
-        # 订阅 draw 事件（用于 backlog overlay）
-        event_bus.on(Event.DRAW, self._on_draw)
-
         logger.info("UIManager 已初始化: %dx%d", width, height)
 
     # ── 公开方法 ──────────────────────────────────────────
 
     def update(self, dt: float) -> None:
         """每帧更新所有可见组件。"""
-        if self.dialog.visible:
-            self.dialog.update(dt)
-        if self.choice.visible:
-            self.choice.update(dt)
-        if self.backlog.visible:
+        if self.settings.visible:
+            self.settings.update(dt)
+        elif self.backlog.visible:
             self.backlog.update(dt)
-        # settings 是纯交互驱动，不需要 update
+        elif self.choice.visible:
+            self.choice.update(dt)
+            if self.dialog._box is not None:
+                self.dialog._box.opacity = 236
+        elif self.dialog.visible:
+            self.dialog.update(dt)
+
+    def restore_dialog(self) -> bool:
+        if not self._concealed:
+            return False
+        self._concealed = False
+        self.dialog.show()
+        return True
 
     def handle_mouse_motion(self, x: float, y: float) -> None:
         """鼠标移动（由 GameWindow.on_mouse_motion 直接调用）。"""
@@ -1083,6 +1156,8 @@ class UIManager:
             return
         if self.choice.visible:
             self.choice.handle_mouse_motion(x, y)
+        elif self.dialog.visible and not self.backlog.visible:
+            self.dialog.hover_tool(self.dialog.tool_at(x, y))
 
     def handle_mouse_drag(self, x: float, y: float) -> None:
         """鼠标拖动（由 GameWindow.on_mouse_drag 直接调用）。"""
@@ -1115,9 +1190,25 @@ class UIManager:
             self.choice.handle_click(x, y)
             return
 
-        # 4. Dialog 可见时路由给它
+        if self.restore_dialog():
+            return
         if self.dialog.visible:
-            self.dialog.handle_click(x, y)
+            tool = self.dialog.tool_at(x, y)
+            if tool == 0:
+                self.dialog.auto = not self.dialog.auto
+                self.dialog._auto_time = 0
+                self.dialog.hover_tool(tool)
+            elif tool == 1:
+                self.backlog.show(self.dialog.get_history())
+            elif tool == 2:
+                self.settings.show()
+            elif tool == 3:
+                self._concealed = True
+                self.dialog.conceal()
+            else:
+                self.dialog.auto = False
+                self.dialog.hover_tool(-1)
+                self.dialog.handle_click(x, y)
 
     def _on_key(self, **kwargs: Any) -> None:
         symbol = int(kwargs["symbol"])
@@ -1137,8 +1228,14 @@ class UIManager:
         if self.settings.visible:
             return
 
+        if self.backlog.visible:
+            return
+        if not self.choice.visible and symbol in (_key.SPACE, _key.ENTER):
+            if not self.restore_dialog() and self.dialog.visible:
+                self.dialog.handle_click(0, 0)
+            return
         # Backlog: 对话可见时 ↑ 打开回看
-        if symbol == _key.UP and self.dialog.visible and not self.backlog.visible:
+        if symbol == _key.UP and self.dialog.visible and not self.choice.visible:
             self.backlog.show(self.dialog.get_history())
             return
 
@@ -1159,11 +1256,10 @@ class UIManager:
                         self.choice.handle_click(cx, cy)
 
     def _on_scroll(self, **kwargs: Any) -> None:
+        dy = float(kwargs.get("scroll_y", 0))
+        if self.settings.visible or self.choice.visible:
+            return
         if self.backlog.visible:
-            dy = float(kwargs.get("scroll_y", 0))
             self.backlog.handle_scroll(dy)
-
-    def _on_draw(self, **kwargs: Any) -> None:
-        """在 LayerManager 的 Batch 绘制之后，绘制 backlog overlay。"""
-        if self.backlog.visible:
-            self.backlog.draw()
+        elif self.dialog.visible and dy > 0:
+            self.backlog.show(self.dialog.get_history())

@@ -138,6 +138,11 @@ class Game:
         # ── Layer 10: 图层管理器 + UI ────────────────────
         self.layers: LayerManager = LayerManager(self.config.width, self.config.height)
         self.register("layers", self.layers)
+        self._scene_fade = pyglet.shapes.Rectangle(
+            0, 0, self.config.width, self.config.height, color=(255, 249, 250),
+            batch=self.layers.batch, group=pyglet.graphics.Group(order=10))
+        self._scene_fade.opacity = 0
+        self._fade_remaining = 0.0
 
         self.ui_manager: UIManager = UIManager(
             batch=self.layers.batch,
@@ -192,6 +197,7 @@ class Game:
 
         # ── 主菜单 ───────────────────────────────────────
         self.main_menu: MainMenu = MainMenu(
+            story_title=self.config.story_title, subtitle=self.config.story_subtitle,
             batch=self.layers.batch,
             ui_group=self.layers.get_group(Layer.UI),
             width=self.config.width,
@@ -224,7 +230,7 @@ class Game:
                 self.main_menu.set_overlay_opacity
             )
             self.ui_manager.settings.set_on_hide_callback(
-                self._show_main_menu
+                lambda: self._show_main_menu() if self.state == GameState.TITLE else None
             )
             self.ui_manager.settings.apply_preferences(
                 Preferences(Path(self.config.save_path) / "preferences.json")
@@ -242,7 +248,12 @@ class Game:
         if self._paused:
             return
 
-        if self._state == GameState.NOVEL:
+        if self._fade_remaining > 0:
+            self._fade_remaining = max(0.0, self._fade_remaining - dt)
+            self._scene_fade.opacity = round(255 * (self._fade_remaining / .42) ** 2)
+        if self.ui_manager.settings.visible or self.ui_manager.backlog.visible:
+            self.ui_manager.update(dt)
+        elif self._state == GameState.NOVEL:
             self.script_executor.update()
             self.layers.update(dt)
             self.ui_manager.update(dt)
@@ -280,6 +291,8 @@ class Game:
             True 表示 ESC 已被消费（鉴赏模式返回），
             False 表示应由 GameWindow 处理（关闭窗口）。
         """
+        if self.ui_manager.restore_dialog():
+            return True
         if self.ui_manager.settings.visible:
             self.ui_manager.settings.hide()
             return True
@@ -356,6 +369,8 @@ class Game:
             img = self.resource_manager.get_image(path)
             if img is not None:
                 self.layers.set_background(img)
+                self._fade_remaining = .42
+                self._scene_fade.opacity = 255
                 logger.info("场景背景已设置: %s", path)
                 return
         logger.warning("场景背景未找到: %s", scene_id)
@@ -594,7 +609,7 @@ class Game:
         if self.main_menu is None or self.resource_manager is None or self.layers is None:
             return
         # 加载标题背景
-        for path in ("images/学校-校门.png", "images/bg/title.png"):
+        for path in ("images/bg/title.png", "images/spring-title.png", "images/学校-校门.png"):
             img = self.resource_manager.get_image(path)
             if img is not None:
                 self.layers.set_background(img)
@@ -623,12 +638,14 @@ class Game:
             return
         slots = sorted(self.save_system.list_slots())
         if not slots:
+            self.main_menu.show_notice("暂无存档，请先开始游戏")
             logger.info("没有可用的存档")
             return
         # 加载最近存档
         latest = slots[-1]
         data = self.save_system.load(latest)
         if data is not None:
+            self.main_menu.hide()
             self._apply_save_data(data)
             logger.info("已加载存档: slot=%d", latest)
 

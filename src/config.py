@@ -52,3 +52,5 @@ class AppConfig:
     music_data: str = MUSIC_DATA
     character_data: str = CHARACTER_DATA
     script_root: str = SCRIPT_ROOT
+    story_title: str = "春日来信"
+    story_subtitle: str = "L E T T E R S    I N    B L O O M"

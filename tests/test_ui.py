@@ -70,6 +70,7 @@ class _UIBase(unittest.TestCase):
                 mock_mod.reset_mock()
         shapes_mod = sys.modules["pyglet.shapes"]
         shapes_mod.Rectangle.side_effect = _make_mock_shape
+        shapes_mod.RoundedRectangle.side_effect = _make_mock_shape
         text_mod = sys.modules["pyglet.text"]
         text_mod.Label.return_value = MagicMock()
         pyg = sys.modules["pyglet"]
@@ -125,6 +126,13 @@ class TestDialogBox(_UIBase):
         box.update(0.5)  # 5 chars
         self.assertEqual(box._visible_chars, 5)
         self.assertFalse(box._finished)
+
+    def test_slow_text_preserves_fractional_frames(self) -> None:
+        box = DialogBox(self._mock_batch, self._mock_group, 1280, 720, chars_per_second=10)
+        box.show_text("", "0123456789")
+        for _ in range(30):
+            box.update(1 / 60)
+        self.assertEqual(box._visible_chars, 5)
 
     def test_dialog_typewriter_completes(self) -> None:
         bus = self._mock_event_bus
@@ -424,6 +432,25 @@ class TestUIManager(_UIBase):
         # 点击面板外部（左上角）→ 应关闭 settings
         ui._on_click(x=5, y=5)
         self.assertFalse(ui.settings.visible)
+
+    def test_dialog_toolbar_and_modal_pause(self) -> None:
+        ui = UIManager(self._mock_batch, self._mock_group, 1280, 720,
+                       event_bus=self._mock_event_bus)
+        ui.dialog.show_text("甲", "测试对话")
+        ui._on_click(x=1013, y=55)
+        self.assertTrue(ui.settings.visible)
+        ui.update(1.0)
+        self.assertEqual(ui.dialog._visible_chars, 0)
+        ui.settings.hide()
+        ui._on_click(x=1089, y=55)
+        self.assertFalse(ui.dialog.visible)
+        ui._on_click(x=100, y=100)
+        self.assertTrue(ui.dialog.visible)
+        self.assertEqual(ui.dialog.get_history(), [])
+        ui._on_click(x=861, y=55)
+        self.assertTrue(ui.dialog.auto)
+        ui._on_click(x=937, y=55)
+        self.assertTrue(ui.backlog.visible)
 
     def test_uimanager_routes_scroll_to_backlog(self) -> None:
         ui = UIManager(
