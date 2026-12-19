@@ -1,25 +1,25 @@
 {
   "cgs": [
     {
-      "id": "cg001",
-      "thumbnail": "images/学校-教室.png",
-      "full": "images/学校-教室.png",
-      "unlock_flag": "cg001_seen",
-      "title": "放学后的教室"
+      "id": "radio_seen",
+      "thumbnail": "images/放送室.png",
+      "full": "images/放送室.png",
+      "unlock_flag": "radio_seen",
+      "title": "风吹过放送室"
     },
     {
-      "id": "cg002",
-      "thumbnail": "images/家-客厅.png",
-      "full": "images/家-客厅.png",
-      "unlock_flag": "cg002_seen",
-      "title": "温馨的客厅"
+      "id": "pier_seen",
+      "thumbnail": "images/候船亭.png",
+      "full": "images/候船亭.png",
+      "unlock_flag": "pier_seen",
+      "title": "旧栈桥的晚霞"
     },
     {
-      "id": "cg003",
-      "thumbnail": "images/商场.png",
-      "full": "images/商场.png",
-      "unlock_flag": "cg003_seen",
-      "title": "周末的商场"
+      "id": "common_clear",
+      "thumbnail": "images/两封信.png",
+      "full": "images/两封信.png",
+      "unlock_flag": "common_clear",
+      "title": "给学海鸥的人"
     }
   ]
 }
