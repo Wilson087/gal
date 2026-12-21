@@ -344,7 +344,7 @@ class DialogBox(UIElement):
                 title, font_name=self._font_name, font_size=12, weight="bold",
                 x=w-x-343+index*76, y=55, anchor_x="center", anchor_y="center",
                 color=(*MUTED, 255), batch=self._batch, group=text))
-        for i, name in enumerate(("存档", "读档", "标题")):
+        for i, name in enumerate(("存档", "读档")):
             self._shortcuts.append(make_label(
                 name, font_name=self._font_name, font_size=12, weight="bold",
                 x=x+66+i*76, y=55, anchor_x="center", anchor_y="center",
@@ -360,7 +360,7 @@ class DialogBox(UIElement):
     def tool_at(self, x: float, y: float) -> int:
         delta = x - round(.055 * self._width) - 66
         shortcut = round(delta / 76)
-        if 0 <= shortcut < 3 and abs(delta - shortcut*76) < 33 and 37 <= y <= 73:
+        if 0 <= shortcut < len(self._shortcuts) and abs(delta - shortcut*76) < 33 and 37 <= y <= 73:
             return 4 + shortcut
         start = self._width - round(.055 * self._width) - 343
         i = round((x - start) / 76)
@@ -864,6 +864,9 @@ class SettingsPanel(UIElement):
 
         self._fullscreen_btn_rect: pyglet.shapes.RoundedRectangle | None = None
         self._fullscreen_btn_label: pyglet.text.Label | None = None
+        self._title_button: pyglet.shapes.RoundedRectangle | None = None
+        self._title_button_label: pyglet.text.Label | None = None
+        self._on_title: Callable[[], None] | None = None
 
         # 文本速度回调（由 UIManager 注入）
         self._on_text_speed_change: Callable[[float], None] | None = None
@@ -883,8 +886,9 @@ class SettingsPanel(UIElement):
 
     # ── 公开方法 ──────────────────────────────────────────
 
-    def show(self) -> None:
-        """显示设置面板并创建所有 UI 对象。"""
+    def show(self, *, on_title: Callable[[], None] | None = None) -> None:
+        """只有从剧情进入时提供返回标题操作。"""
+        self._on_title = on_title
         self._visible = True
         self._ensure_objects()
 
@@ -892,6 +896,7 @@ class SettingsPanel(UIElement):
         """隐藏设置面板。"""
         self._visible = False
         self.preferences.save()
+        self._on_title = None
         self._dragging_slider = None
         self._delete_objects()
         if self._on_hide_callback is not None:
@@ -916,6 +921,11 @@ class SettingsPanel(UIElement):
         Returns:
             True 表示事件已消费。
         """
+        if self._title_button is not None and self._on_title is not None:
+            r = self._title_button
+            if r.x <= x <= r.x + r.width and r.y <= y <= r.y + r.height:
+                self._on_title()
+                return True
         # 1. 全屏按钮
         if self._fullscreen_btn_rect is not None:
             r = self._fullscreen_btn_rect
@@ -1012,6 +1022,18 @@ class SettingsPanel(UIElement):
         btn_h = 36
         btn_x = px + (pw - btn_w) // 2
         btn_y = py + pct_y(3, self._height)
+        if self._on_title is not None:
+            btn_x -= btn_w // 2 + 12
+            title_x = btn_x + btn_w + 24
+            self._title_button = pyglet.shapes.RoundedRectangle(
+                x=title_x, y=btn_y, width=btn_w, height=btn_h, radius=18,
+                color=PINK, batch=self._batch, group=self._group,
+            )
+            self._title_button_label = make_label(
+                "返回标题", font_name=self._font_name, font_size=self._font_size,
+                x=title_x + btn_w // 2, y=btn_y + btn_h // 2, color=(*WHITE, 255),
+                anchor_x="center", anchor_y="center", batch=self._batch, group=self._group,
+            )
 
         self._fullscreen_btn_rect = pyglet.shapes.RoundedRectangle(
             radius=18,
@@ -1119,6 +1141,7 @@ class SettingsPanel(UIElement):
         for obj in (
             self._shade, *self._fills.values(), self._panel_bg, self._title_label,
             self._fullscreen_btn_rect, self._fullscreen_btn_label,
+            self._title_button, self._title_button_label,
         ):
             if obj is not None:
                 obj.delete()
@@ -1128,6 +1151,8 @@ class SettingsPanel(UIElement):
         self._title_label = None
         self._fullscreen_btn_rect = None
         self._fullscreen_btn_label = None
+        self._title_button = None
+        self._title_button_label = None
 
 
 # ── UIManager ─────────────────────────────────────────────────
@@ -1205,6 +1230,9 @@ class UIManager:
         self.backlog.hide()
         self.dialog.reset(history)
 
+    def show_story_settings(self) -> None:
+        self.settings.show(on_title=lambda: self._event_bus.emit("story_menu", mode="title"))
+
     def restore_dialog(self) -> bool:
         if not self._concealed:
             return False
@@ -1262,9 +1290,9 @@ class UIManager:
             elif tool == 1:
                 self.backlog.show(self.dialog.history_with_current())
             elif tool == 2:
-                self.settings.show()
+                self.show_story_settings()
             elif tool >= 4:
-                self._event_bus.emit("story_menu", mode=("save", "load", "title")[tool-4])
+                self._event_bus.emit("story_menu", mode=("save", "load")[tool-4])
             elif tool == 3:
                 self._concealed = True
                 self.dialog.conceal()

@@ -316,10 +316,8 @@ class Game:
     def _back_caption(self) -> str:
         if self.story_menu.mode or self.ui_manager.settings.visible or self.ui_manager.backlog.visible:
             return "返回   Esc"
-        if self._state == GameState.TITLE:
+        if self._state in (GameState.TITLE, GameState.NOVEL):
             return ""
-        if self._state == GameState.NOVEL:
-            return "回标题   Esc" if self.ui_manager.dialog.visible or self.ui_manager.choice.visible else ""
         return "返回   Esc"
 
     # ── 输入分发 ────────────────────────────────────────────
@@ -338,7 +336,8 @@ class Game:
             self.ui_manager.backlog.hide()
             return True
         if self._state == GameState.NOVEL:
-            self.open_story_menu("title")
+            self.fast_forward = False
+            self.ui_manager.show_story_settings()
             return True
         if self._state == GameState.CG_GALLERY and not self.cg_gallery.handle_exit():
             return True
@@ -739,7 +738,7 @@ class Game:
 
     def open_story_menu(self, mode: str) -> None:
         ui = self.ui_manager
-        if self.story_menu.mode or ui.settings.visible or ui.backlog.visible:
+        if self.story_menu.mode or ui.backlog.visible or (ui.settings.visible and mode != "title"):
             return
         if self.state == GameState.NOVEL or (mode == "load" and self.state == GameState.TITLE):
             self.fast_forward = False
@@ -756,6 +755,8 @@ class Game:
             return
         if mode == "title":
             menu.close()
+            if self.ui_manager.settings.visible:
+                self.ui_manager.settings.hide()
             self._return_to_title()
             return
         if mode == "save":

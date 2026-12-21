@@ -473,6 +473,21 @@ class TestUIManager(_UIBase):
         ui._on_click(x=937, y=55)
         self.assertTrue(ui.backlog.visible)
 
+    def test_return_to_title_only_in_story_settings(self) -> None:
+        bus = self._mock_event_bus
+        ui = UIManager(self._mock_batch, self._mock_group, 1280, 720, event_bus=bus)
+        ui.dialog.show_text("", "开场旁白")
+        self.assertEqual(ui.dialog.tool_at(288, 55), -1)
+        ui._on_click(x=1013, y=55)
+        button = ui.settings._title_button
+        self.assertIsNotNone(button)
+        ui._on_click(x=button.x + button.width / 2, y=button.y + button.height / 2)
+        bus.emit.assert_called_once_with("story_menu", mode="title")
+        self.assertTrue(ui.settings.visible)
+        ui.settings.hide()
+        ui.settings.show()
+        self.assertIsNone(ui.settings._title_button)
+
     def test_choice_keeps_save_accessible(self) -> None:
         bus = self._mock_event_bus
         ui = UIManager(self._mock_batch, self._mock_group, 1280, 720, event_bus=bus)
