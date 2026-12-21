@@ -96,7 +96,7 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
         """键盘事件。
 
         - F11: 切换全屏。
-        - ESC: 关闭窗口 / 退出。
+        - ESC: 返回上一层或确认退出。
         - 其余按键: 转发到 EventBus，由 UI 等子系统消费。
         """
         if symbol == key.F11:
@@ -106,10 +106,7 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
                 "ON" if self.fullscreen else "OFF",
             )
         elif symbol == key.ESCAPE:
-            # 鉴赏模式中 ESC 返回上一状态，否则退出
-            if not self._game.handle_escape():
-                logger.info("ESC pressed — exiting")
-                self.on_close()
+            self._game.handle_escape()
         elif self._game.story_menu.mode:
             return
         elif symbol in (key.LCTRL, key.RCTRL):
@@ -132,9 +129,11 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
     def on_mouse_press(
         self, x: int, y: int, button: int, modifiers: int
     ) -> None:
-        """鼠标点击 — 左键转发到 Game.on_click。"""
+        """左键交互，右键与 Esc 共用返回行为。"""
         if button == mouse.LEFT:
             self._game.on_click(*self._logical_point(x, y))
+        elif button == mouse.RIGHT:
+            self._game.handle_escape()
 
     def on_mouse_scroll(
         self, x: int, y: int, scroll_x: float, scroll_y: float

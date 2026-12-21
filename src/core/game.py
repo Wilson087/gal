@@ -126,7 +126,7 @@ class Game:
         from systems.save_system import SaveSystem
         from script.executor import ScriptExecutor
         from graphics.layer import LayerManager, Layer
-        from graphics.ui import UIManager
+        from graphics.ui import BackButton, UIManager
         from graphics.gallery import CGGallery, MusicRoom, CharacterViewer
         from graphics.main_menu import MainMenu
         from graphics.slots import StoryMenu
@@ -154,6 +154,7 @@ class Game:
         # ── Layer 10: 图层管理器 + UI ────────────────────
         self.layers: LayerManager = LayerManager(self.config.width, self.config.height)
         self.register("layers", self.layers)
+        self.back_button = BackButton(self.config.width, self.config.height)
         self.story_menu = StoryMenu(self.layers.batch, self.save_system, self._story_action)
         self.events.on("story_menu", self.open_story_menu)
         self._scene_fade = pyglet.shapes.Rectangle(
@@ -308,18 +309,25 @@ class Game:
             # MusicRoom / CharacterViewer 的 overlay 如有需要在此
 
         self.events.emit(Event.DRAW)
+        caption = self._back_caption()
+        if caption:
+            self.back_button.draw(caption)
+
+    def _back_caption(self) -> str:
+        if self.story_menu.mode or self.ui_manager.settings.visible or self.ui_manager.backlog.visible:
+            return "返回   Esc"
+        if self._state == GameState.TITLE:
+            return ""
+        if self._state == GameState.NOVEL:
+            return "回标题   Esc" if self.ui_manager.dialog.visible or self.ui_manager.choice.visible else ""
+        return "返回   Esc"
 
     # ── 输入分发 ────────────────────────────────────────────
 
     def handle_escape(self) -> bool:
-        """处理 ESC 键。
-
-        Returns:
-            True 表示 ESC 已被消费（鉴赏模式返回），
-            False 表示应由 GameWindow 处理（关闭窗口）。
-        """
+        """Esc、右键和返回按钮只处理最上层。标题页退出需要确认。"""
         if self.story_menu.mode:
-            self.story_menu.close()
+            self.story_menu.back()
             return True
         if self.ui_manager.restore_dialog():
             return True
@@ -338,10 +346,16 @@ class Game:
                             GameState.CHARACTER_VIEWER):
             self._return_to_previous()
             return True
+        if self._state == GameState.TITLE:
+            self.story_menu.show("quit")
+            return True
         return False
 
     def on_click(self, x: int, y: int) -> None:
         """鼠标点击 — 按状态分发。"""
+        if self._back_caption() and self.back_button.contains(x, y):
+            self.handle_escape()
+            return
         if self.story_menu.mode:
             self.story_menu.click(x, y, self.state == GameState.NOVEL)
             return
@@ -362,6 +376,7 @@ class Game:
 
     def handle_mouse_motion(self, x: int, y: int) -> None:
         """鼠标移动 — 按状态分发（由 GameWindow 直接调用，不走 EventBus）。"""
+        self.back_button.motion(x, y)
         if self.story_menu.mode:
             return
         if self._state == GameState.NOVEL:
@@ -586,10 +601,7 @@ class Game:
                 self.main_menu.hide()
                 self.ui_manager.settings.show()
         elif tag == "quit":
-            if self._window is not None:
-                self._window.on_close()
-            else:
-                pyglet.app.exit()
+            self.handle_escape()
 
     def _on_scene_end(self, **kwargs: Any) -> None:
         """场景结束回调 — 返回标题画面。"""
@@ -735,6 +747,13 @@ class Game:
 
     def _story_action(self, mode: str, slot: int) -> None:
         menu = self.story_menu
+        if mode == "quit":
+            menu.close()
+            if self._window is not None:
+                self._window.on_close()
+            else:
+                pyglet.app.exit()
+            return
         if mode == "title":
             menu.close()
             self._return_to_title()
@@ -840,5 +859,7 @@ class Game:
             self.ui_manager.settings.preferences.save()
         if self.resource_manager is not None:
             self.resource_manager.shutdown()
+        self.story_menu.close()
+        self.back_button.delete()
         self.events.clear()
         logger.info("引擎已关闭")

@@ -57,6 +57,37 @@ def pct_y(percent: float, height: int) -> int:
     return int(height * percent / 100.0)
 
 
+class BackButton:
+    """所有二级页面共用的返回入口，最后绘制以覆盖全屏 CG。"""
+
+    def __init__(self, width: int, height: int) -> None:
+        self._rect = pyglet.shapes.RoundedRectangle(
+            x=width - 162, y=height - 62, width=134, height=42, radius=21, color=SEA)
+        self._label = make_label(
+            "返回   Esc", font_name="Microsoft YaHei", font_size=13, weight="bold",
+            x=width - 95, y=height - 41, anchor_x="center", anchor_y="center",
+            color=(*WHITE, 255))
+        self._pointer = (-1, -1)
+
+    def contains(self, x: int, y: int) -> bool:
+        r = self._rect
+        return r.x <= x <= r.x + r.width and r.y <= y <= r.y + r.height
+
+    def motion(self, x: int, y: int) -> None:
+        self._pointer = (x, y)
+
+    def draw(self, caption: str) -> None:
+        if caption != self._label.text:
+            self._label.text = caption
+        self._rect.color = PINK if self.contains(*self._pointer) else SEA
+        self._rect.draw()
+        self._label.draw()
+
+    def delete(self) -> None:
+        self._rect.delete()
+        self._label.delete()
+
+
 # ── UIElement ABC ─────────────────────────────────────────────
 
 
@@ -828,8 +859,6 @@ class SettingsPanel(UIElement):
         self._age = 0.0
         self._title_label: pyglet.text.Label | None = None
         self.preferences = Preferences()
-        self._close_pos = (0, 0)
-        self._close_hint: pyglet.text.Label | None = None
         self._sliders: dict[str, _Slider] = {}
         self._dragging_slider: str | None = None
 
@@ -887,11 +916,6 @@ class SettingsPanel(UIElement):
         Returns:
             True 表示事件已消费。
         """
-        if self._close_hint is not None:
-            right, center = self._close_pos
-            if right - 100 <= x <= right + 10 and abs(y - center) <= 20:
-                self.hide()
-                return True
         # 1. 全屏按钮
         if self._fullscreen_btn_rect is not None:
             r = self._fullscreen_btn_rect
@@ -968,13 +992,6 @@ class SettingsPanel(UIElement):
             batch=self._batch, group=self._group,
         )
 
-        self._close_pos = (px + pw - 32, py + ph - pct_y(6, self._height))
-        self._close_hint = make_label(
-            "Esc  返回", font_name=self._font_name, font_size=13,
-            x=self._close_pos[0], y=self._close_pos[1],
-            anchor_x="right", anchor_y="center", color=(*MUTED, 255),
-            batch=self._batch, group=self._group,
-        )
         # 滑块
         labels = {"master": "主音量", "bgm": "背景音乐", "voice": "角色语音",
                   "se": "音效", "speed": "文本速度", "overlay": "菜单遮罩"}
@@ -1100,7 +1117,7 @@ class SettingsPanel(UIElement):
             slider.delete()
         self._sliders.clear()
         for obj in (
-            self._shade, *self._fills.values(), self._panel_bg, self._title_label, self._close_hint,
+            self._shade, *self._fills.values(), self._panel_bg, self._title_label,
             self._fullscreen_btn_rect, self._fullscreen_btn_label,
         ):
             if obj is not None:
@@ -1108,7 +1125,6 @@ class SettingsPanel(UIElement):
         self._fills.clear()
         self._shade = None
         self._panel_bg = None
-        self._close_hint = None
         self._title_label = None
         self._fullscreen_btn_rect = None
         self._fullscreen_btn_label = None

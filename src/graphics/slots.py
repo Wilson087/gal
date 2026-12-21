@@ -18,19 +18,33 @@ class StoryMenu:
         self.mode = ""
         self.page = 0
         self.confirm: int | None = None
+        self.deleting = False
+        self._revision: tuple[int, int, int] | None = None
+        self.delete_buttons: list[tuple[pyglet.shapes.RoundedRectangle, int]] = []
         self.items: list[pyglet.shapes.ShapeBase | pyglet.text.Label] = []
         self.buttons: list[tuple[pyglet.shapes.RoundedRectangle, int]] = []
-        self.groups = [Group(order=n) for n in range(20, 24)]
+        self.groups = [Group(order=n) for n in range(20, 25)]
 
     def close(self) -> None:
         self.mode = ""
         self.confirm = None
+        self.deleting = False
+        self._revision = None
+        self.delete_buttons.clear()
         for obj in self.items:
             obj.delete()
         self.items.clear()
         self.buttons.clear()
 
-    def show(self, mode: str, page: int = 0, message: str = "", confirm: int | None = None) -> None:
+    def back(self) -> None:
+        """确认框回到原页，列表回到打开它的页面。"""
+        if self.confirm is not None:
+            self.show(self.mode, self.page)
+        else:
+            self.close()
+
+    def show(self, mode: str, page: int = 0, message: str = "",
+             confirm: int | None = None, *, deleting: bool = False) -> None:
         self.close()
         self.mode, self.page, self.confirm = mode, page, confirm
         shade = pyglet.shapes.Rectangle(0, 0, 1280, 720, color=INK, batch=self.batch, group=self.groups[0])
@@ -38,24 +52,31 @@ class StoryMenu:
         self.items.append(shade)
         self.items.append(pyglet.shapes.RoundedRectangle(
             165, 89, 950, 542, 30, color=PAPER, batch=self.batch, group=self.groups[1]))
+        self.deleting = deleting
         title = {"save": "保存进度   /   SAVE", "load": "读取进度   /   LOAD",
-                 "title": "返回标题   /   TITLE"}[mode]
+                 "title": "返回标题   /   TITLE", "quit": "退出游戏   /   EXIT"}[mode]
+        if deleting:
+            title = "删除存档   /   DELETE"
         self.text(title, 214, 575, 20, PINK)
-        self.button(958, 554, 113, 42, -1, "返回")
-        if mode == "title" or confirm is not None:
-            question = "返回标题？未保存的进度将丢失。" if mode == "title" else (
-                f"覆盖第 {confirm or 100:02d} 号存档？" if mode == "save" else "读取存档？未保存的进度将丢失。")
-            self.text(question, 640, 402, 19, INK, True)
-            self.button(421, 265, 195, 53, -1, "取消")
-            self.button(664, 265, 195, 53, -2, "确定")
+        if mode in ("title", "quit") or confirm is not None:
+            self._confirmation()
             return
+        occupied = set(self.saves.list_slots())
         for i in range(min(6, 100 - page * 6)):
             # 存档后端编号为 0～99，界面第 100 格对应槽位 0。
             slot = (page * 6 + i + 1) % 100
-            data = self.saves.load(slot)
+            data = self.saves.load(slot) if slot in occupied else None
             x, y = 209 + 441*(i % 2), 410 - (i//2)*118
             self.button(x, y, 420, 100, slot, "")
-            when = data.timestamp[:16].replace("T", "  ") if data else "空白存档"
+            when = "空白存档"
+            if slot in occupied:
+                when = data.timestamp[:16].replace("T", "  ") if data else "无法读取"
+                delete = pyglet.shapes.RoundedRectangle(
+                    x=x+333, y=y+52, width=70, height=34, radius=15,
+                    color=(255, 227, 235), batch=self.batch, group=self.groups[3])
+                self.items.append(delete)
+                self.delete_buttons.append((delete, slot))
+                self.text("删除", x+368, y+69, 12, (167, 38, 78), True)
             self.text(f"{slot or 100:02d}     {when}", x+22, y+69, 13, SEA)
             preview = str(data.extra_data.get("preview", data.label_name)) if data else "—"
             self.text(preview[:19]+("…" if len(preview)>19 else ""), x+22, y+32, 13, INK)
@@ -63,14 +84,54 @@ class StoryMenu:
         self.button(968, 111, 102, 40, -4, "下一页")
         self.text(message or f"{page+1}   /   17", 640, 132, 13, MUTED, True)
 
+    def _confirmation(self) -> None:
+        caption = "确定"
+        if self.deleting and self.confirm is not None:
+            slot = self.confirm
+            self._revision = self.saves.revision(slot)
+            data = self.saves.load(slot)
+            question = f"永久删除第 {slot or 100:02d} 号存档？"
+            caption = "确认删除"
+            info = "此存档无法读取"
+            if data:
+                preview = str(data.extra_data.get("preview", data.label_name))
+                info = data.timestamp[:16].replace("T", " ") + "    " + preview[:25]
+            self.text(info, 640, 393, 13, MUTED, True)
+            self.text("存档和对应缩略图将被删除，无法撤销。", 640, 351, 13, PINK, True)
+        elif self.mode == "title":
+            question = "返回标题？未保存的进度将丢失。"
+        elif self.mode == "quit":
+            question = "确定要退出游戏吗？"
+        elif self.mode == "save":
+            question = f"覆盖第 {self.confirm or 100:02d} 号存档？"
+        else:
+            question = "读取存档？未保存的进度将丢失。"
+        self.text(question, 640, 457 if self.deleting else 402, 19, INK, True)
+        self.button(421, 265, 195, 53, -1, "取消")
+        self.button(664, 265, 195, 53, -2, caption)
+
+    def _delete(self, slot: int) -> None:
+        if self._revision is None or self._revision != self.saves.revision(slot):
+            message = "存档已变更或不可用，请重新选择"
+        elif not self.saves.delete(slot):
+            message = "删除失败，请检查文件权限或占用情况"
+        elif self.saves.get_thumbnail_path(slot).exists():
+            message = "已删除进度，缩略图清理失败"
+        else:
+            message = f"已删除第 {slot or 100:02d} 号存档"
+        self.show(self.mode, self.page, message)
+
     def text(self, value: str, x: int, y: int, size: int, color: tuple[int, int, int],
              center: bool = False) -> None:
         self.items.append(label(value, x=x, y=y, font_name="Microsoft YaHei", font_size=size,
                                 anchor_y="center", anchor_x="center" if center else "left",
-                                color=(*color, 255), batch=self.batch, group=self.groups[3]))
+                                color=(*color, 255), batch=self.batch, group=self.groups[4]))
 
     def button(self, x: int, y: int, w: int, h: int, slot: int, caption: str) -> None:
-        rect = pyglet.shapes.RoundedRectangle(x, y, w, h, 16, color=SEA if slot < 0 else (231, 243, 247),
+        color = SEA if slot < 0 else (231, 243, 247)
+        if self.deleting and slot == -2:
+            color = (196, 48, 92)
+        rect = pyglet.shapes.RoundedRectangle(x=x, y=y, width=w, height=h, radius=16, color=color,
                                               batch=self.batch, group=self.groups[2])
         self.items.append(rect)
         self.buttons.append((rect, slot))
@@ -78,16 +139,21 @@ class StoryMenu:
             self.text(caption, x+w//2, y+h//2, 13, WHITE, True)
 
     def click(self, x: int, y: int, in_game: bool) -> None:
+        # 删除按钮位于存档卡片内部，必须先消费点击。
+        for rect, slot in self.delete_buttons:
+            if rect.x <= x <= rect.x + rect.width and rect.y <= y <= rect.y + rect.height:
+                self.show(self.mode, self.page, confirm=slot, deleting=True)
+                return
         for rect, slot in self.buttons:
             if not (rect.x <= x <= rect.x+rect.width and rect.y <= y <= rect.y+rect.height):
                 continue
             if slot == -1:
-                if self.confirm is None:
-                    self.close()
-                else:
-                    self.show(self.mode, self.page)
+                self.back()
             elif slot == -2:
-                self.action(self.mode, self.confirm or 0)
+                if self.deleting and self.confirm is not None:
+                    self._delete(self.confirm)
+                else:
+                    self.action(self.mode, self.confirm or 0)
             elif slot in (-3, -4):
                 self.show(self.mode, (self.page + (1 if slot == -4 else -1)) % 17)
             elif self.mode == "load" and self.saves.load(slot) is None:

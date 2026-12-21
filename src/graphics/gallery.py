@@ -90,7 +90,6 @@ class CGGallery:
         self._hover_index: int = -1
         self._grid_overlay: pyglet.shapes.Rectangle | None = None
         self._grid_title: pyglet.text.Label | None = None
-        self._grid_back_hint: pyglet.text.Label | None = None
 
         # 全屏查看模式
         self._viewing: bool = False
@@ -100,7 +99,6 @@ class CGGallery:
         self._arrow_left: pyglet.text.Label | None = None
         self._arrow_right: pyglet.text.Label | None = None
         self._title_label: pyglet.text.Label | None = None
-        self._back_hint: pyglet.text.Label | None = None
 
         # 事件回调引用（供 off 使用）
         self._on_key_ref: Any = None
@@ -240,13 +238,6 @@ class CGGallery:
                 anchor_x="center", anchor_y="center",
                 batch=self._batch, group=self._group,
             )
-            self._grid_back_hint = make_label(
-                "ESC 返回", font_name=_FONT, font_size=12,
-                x=_pctx(95, self._width), y=_pctx(95, self._height),
-                color=(*MUTED, 255),
-                anchor_x="right",
-                batch=self._batch, group=self._group,
-            )
             return
 
         for i, cg in enumerate(self._cg_list):
@@ -320,14 +311,6 @@ class CGGallery:
             batch=self._batch, group=self._group,
         )
 
-        # 返回提示
-        self._grid_back_hint = make_label(
-            "ESC 返回", font_name=_FONT, font_size=12,
-            x=_pctx(95, self._width), y=_pctx(95, self._height),
-            color=(*MUTED, 255),
-            anchor_x="right",
-            batch=self._batch, group=self._group,
-        )
 
     def _apply_scroll(self) -> None:
         """将滚动偏移应用到所有网格项。"""
@@ -384,9 +367,6 @@ class CGGallery:
         if self._grid_title is not None:
             self._grid_title.delete()
             self._grid_title = None
-        if self._grid_back_hint is not None:
-            self._grid_back_hint.delete()
-            self._grid_back_hint = None
 
     # ── 全屏查看 ──────────────────────────────────────────
 
@@ -453,13 +433,6 @@ class CGGallery:
             anchor_x="center",
         )
 
-        # 返回提示
-        self._back_hint = make_label(
-            "ESC / 点击空白返回", font_name=_FONT, font_size=12,
-            x=_pctx(95, self._width), y=_pctx(95, self._height),
-            color=(*MUTED, 255),
-            anchor_x="right",
-        )
 
         # 只显示已解锁 CG 的导航
         self._update_full_nav_visibility()
@@ -477,7 +450,7 @@ class CGGallery:
         # 图片区域外 → 返回网格
         if self._full_sprite is not None:
             s = self._full_sprite
-            if not (s.x <= x <= s.x + s.width * s.scale and s.y <= y <= s.y + s.height * s.scale):
+            if not (s.x <= x <= s.x + s.width and s.y <= y <= s.y + s.height):
                 self._exit_full_view()
                 return True
         else:
@@ -513,7 +486,7 @@ class CGGallery:
         """清理全屏查看对象。"""
         for obj in (self._full_sprite, self._overlay,
                      self._arrow_left, self._arrow_right,
-                     self._title_label, self._back_hint):
+                     self._title_label):
             if obj is not None:
                 obj.delete()
         self._full_sprite = None
@@ -521,7 +494,6 @@ class CGGallery:
         self._arrow_left = None
         self._arrow_right = None
         self._title_label = None
-        self._back_hint = None
 
 
 # ══════════════════════════════════════════════════════════════
@@ -569,7 +541,6 @@ class MusicRoom:
         self._playing_index: int = -1
         self._progress: float = 0.0
 
-        self._back_hint: pyglet.text.Label | None = None
         self._wash: pyglet.shapes.Rectangle | None = None
         self._heading: pyglet.text.Label | None = None
 
@@ -753,13 +724,6 @@ class MusicRoom:
         visible_h = self._height - _pctx(20, self._height)
         self._max_scroll = max(0.0, total_h - visible_h)
 
-        # 返回提示
-        self._back_hint = make_label(
-            "ESC 返回", font_name=_FONT, font_size=12,
-            x=_pctx(95, self._width), y=_pctx(95, self._height),
-            color=(*MUTED, 255),
-            anchor_x="right", batch=self._batch, group=self._group,
-        )
 
     def _apply_scroll(self) -> None:
         list_x = _pctx(10, self._width)
@@ -799,9 +763,6 @@ class MusicRoom:
         self._row_items.clear()
         self._scroll_offset = 0.0
         self._hover_index = -1
-        if self._back_hint:
-            self._back_hint.delete()
-            self._back_hint = None
 
 
 # ══════════════════════════════════════════════════════════════
@@ -853,7 +814,6 @@ class CharacterViewer:
         self._part_buttons: list[dict[str, Any]] = []
         self._screenshot_btn: pyglet.shapes.Rectangle | None = None
         self._screenshot_label: pyglet.text.Label | None = None
-        self._back_hint: pyglet.text.Label | None = None
         self._panel_bg: pyglet.shapes.Rectangle | None = None
         self._status_label: pyglet.text.Label | None = None
         self._title_label: pyglet.text.Label | None = None
@@ -1182,13 +1142,6 @@ class CharacterViewer:
             batch=self._batch, group=self._group,
         )
 
-        # 返回提示
-        self._back_hint = make_label(
-            "ESC 返回", font_name=_FONT, font_size=12,
-            x=_pctx(95, self._width), y=_pctx(95, self._height),
-            color=(*MUTED, 255),
-            anchor_x="right", batch=self._batch, group=self._group,
-        )
 
     def _cleanup_sprites(self) -> None:
         """清理当前 sprite。"""
@@ -1210,13 +1163,12 @@ class CharacterViewer:
         self._char_buttons.clear()
         self._part_buttons.clear()
         for obj in (self._screenshot_btn, self._screenshot_label,
-                     self._back_hint, self._panel_bg, self._status_label,
+                     self._panel_bg, self._status_label,
                      self._title_label):
             if obj is not None:
                 obj.delete()
         self._screenshot_btn = None
         self._screenshot_label = None
-        self._back_hint = None
         self._panel_bg = None
         self._status_label = None
         self._title_label = None

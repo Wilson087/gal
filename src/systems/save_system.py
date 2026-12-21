@@ -116,10 +116,12 @@ class SaveSystem:
 
         try:
             payload = json.loads(path.read_text("utf-8"))
-        except (json.JSONDecodeError, OSError) as e:
+        except (ValueError, OSError) as e:
             logger.error("存档读取失败 (slot=%d): %s", slot, e)
             return None
 
+        if not isinstance(payload, dict):
+            return None
         raw_data = payload.get("data")
         stored_checksum = payload.get("checksum")
 
@@ -136,9 +138,8 @@ class SaveSystem:
             return None
 
         # 版本迁移
-        migrated = self._migrate(raw_data)
-
         try:
+            migrated = self._migrate(raw_data)
             data = SaveData.from_dict(migrated)
             logger.info("存档已读取: slot=%d, version=%d", slot, data.version)
             return data
@@ -155,7 +156,8 @@ class SaveSystem:
             name = f.stem  # "slot_001"
             try:
                 num = int(name.split("_")[1])
-                slots.append(num)
+                if 0 <= num < MAX_SAVE_SLOTS and f == self._slot_path(num):
+                    slots.append(num)
             except (IndexError, ValueError):
                 continue
         slots.sort()
@@ -179,17 +181,26 @@ class SaveSystem:
         """
         if not self._check_slot(slot):
             return False
-        deleted = False
-        for p in (self._slot_path(slot), self._thumb_path(slot)):
-            try:
-                if p.is_file():
-                    p.unlink()
-                    deleted = True
-            except OSError as e:
-                logger.error("删除文件失败: %s — %s", p, e)
-        if deleted:
-            logger.info("存档已删除: slot=%d", slot)
-        return deleted
+        try:
+            self._slot_path(slot).unlink()
+        except OSError as exc:
+            logger.error("删除存档失败: slot=%d — %s", slot, exc)
+            return False
+        try:
+            self._thumb_path(slot).unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("已删除存档，但缩略图清理失败: slot=%d — %s", slot, exc)
+        return True
+
+    def revision(self, slot: int) -> tuple[int, int, int] | None:
+        """确认期间若进度已被替换，要求玩家重新选择。"""
+        if not self._check_slot(slot):
+            return None
+        try:
+            stat = self._slot_path(slot).stat()
+        except OSError:
+            return None
+        return stat.st_ino, stat.st_mtime_ns, stat.st_size
 
     # ── 缩略图 ────────────────────────────────────────────
 
