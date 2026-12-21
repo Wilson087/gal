@@ -838,6 +838,7 @@ class CharacterViewer:
         self._config_path = config_path
 
         self._characters: dict[str, dict[str, Any]] = {}
+        self.portraits: dict[tuple[str, str], str] = {}
         self._current_char: str = ""
 
         # 部件状态: { "表情": 0, "服装": 0 }  → 当前索引
@@ -861,9 +862,18 @@ class CharacterViewer:
 
     def load_config(self) -> None:
         """加载角色差分配置。"""
+        self.portraits.clear()
         try:
             data = json.loads(Path(self._config_path).read_text("utf-8"))
             self._characters = data.get("characters", {})
+            for character in self._characters.values():
+                poses = character.get("portraits", {})
+                if not poses:
+                    continue
+                name = character.get("script_name", character["name"])
+                for pose, path in poses.items():
+                    self.portraits[name, pose] = path
+                character["parts"] = {"表情": list(poses.values()), **character.get("parts", {})}
             logger.info("立绘鉴赏配置已加载: %d 个角色", len(self._characters))
         except (FileNotFoundError, json.JSONDecodeError, OSError) as e:
             logger.warning("立绘鉴赏配置加载失败: %s", e)
@@ -1117,7 +1127,9 @@ class CharacterViewer:
             # 当前变体名称
             idx = self._part_selections.get(part_name, 0)
             variants = parts.get(part_name, [])
-            current_variant = f"{part_name}    {idx+1} / {len(variants)}"
+            names = list(char_data.get("portraits", {}))
+            caption = names[idx] if part_name == "表情" and idx < len(names) else part_name
+            current_variant = f"{caption}    {idx+1} / {len(variants)}"
             variant_label = make_label(
                 current_variant, font_name=_FONT, font_size=12,
                 x=part_btn_x + 8, y=part_btn_y - 5,
@@ -1188,8 +1200,7 @@ class CharacterViewer:
             self._current_sprite = None
 
     def _cleanup_ui(self) -> None:
-        """清理所有 UI 对象。"""
-        self._cleanup_sprites()
+        """只清理控件。更新变体名称时保留已加载的角色立绘。"""
         for btn_list in (self._char_buttons, self._part_buttons):
             for btn in btn_list:
                 for key in ("rect", "label", "variant_label", "name_label"):

@@ -3,26 +3,32 @@
     "sora": {
       "name": "春日野穹",
       "parts": {
-        "表情": [
-          "images/穹-春信.png",
-          "images/春日野穹-校服-S.png"
-        ],
         "服装": [
           "images/春日野穹-校服-L.png",
           "images/春日野穹-哥特服装-L.png"
         ],
         "姿态": [
+          "images/春日野穹-校服-S.png",
           "images/春日野穹-校服-M.png",
           "images/春日野穹-哥特服装-M.png"
         ]
+      },
+      "script_name": "穹",
+      "portraits": {
+        "春信": "images/穹-春信.png",
+        "认真": "images/春日野穹-校服-S-认真.png",
+        "开心": "images/春日野穹-校服-S-开心.png",
+        "朗读": "images/春日野穹-校服-S-朗读.png"
       }
     },
     "mio": {
       "name": "朝仓澪",
-      "parts": {
-        "录音值日": [
-          "images/澪-录音.png"
-        ]
+      "parts": {},
+      "script_name": "澪",
+      "portraits": {
+        "录音": "images/澪-录音.png",
+        "落寞": "images/朝仓澪-校服-S-落寞.png",
+        "害羞": "images/朝仓澪-校服-S-害羞.png"
       }
     }
   }

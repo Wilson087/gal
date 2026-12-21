@@ -105,6 +105,27 @@ class _UIBase(unittest.TestCase):
 
 # ── 2. DialogBox ──────────────────────────────────────────────
 
+class TestPortraitViewer(_UIBase):
+    def test_switch_preserves_sprite_while_rebuilding_controls(self) -> None:
+        from src.graphics.gallery import CharacterViewer
+        resources = MagicMock()
+        resources.get_image.return_value = MagicMock(width=1024, height=1536)
+        viewer = CharacterViewer(self._mock_batch, self._mock_group, 1280, 720,
+                                 resources, "resources/data/characters.json")
+        viewer.load_config()
+        viewer.show()
+        for char_id in ("sora", "mio"):
+            button = next(b for b in viewer._char_buttons if b["char_id"] == char_id)
+            rect = button["rect"]
+            viewer.handle_click(rect.x + 5, rect.y + 5)
+            self.assertEqual(viewer._current_char, char_id)
+            for _ in viewer._characters[char_id]["portraits"]:
+                viewer._cycle_part("表情")
+                self.assertIsNotNone(viewer._current_sprite)
+        viewer.hide()
+        self.assertIsNone(viewer._current_sprite)
+
+
 class TestDialogBox(_UIBase):
     """DialogBox 打字机效果、点击推进、历史记录测试。"""
 

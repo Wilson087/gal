@@ -211,6 +211,7 @@ class Game:
             config_path=self.config.character_data,
         )
         self.character_viewer.load_config()
+        self._portrait_files = self.character_viewer.portraits
         self.register("character_viewer", self.character_viewer)
 
         # ── 主菜单 ───────────────────────────────────────
@@ -239,6 +240,7 @@ class Game:
         self.events.on("audio:bgm", self._on_bgm)
         self.events.on("audio:se", self._on_se)
         self.events.on("show", self._on_show)
+        self.events.on("pose", self._on_pose)
         self.events.on("hide", self._on_hide)
         self.events.on(Event.DIALOGUE_NEXT, self.script_executor.on_dialogue_next)
 
@@ -458,6 +460,12 @@ class Game:
                 return
         logger.debug("BGM 未找到: %s", track)
 
+    def _on_pose(self, char: str, pose: str) -> None:
+        """只更换在场角色的差分，保持站位，避免读档时重复播放。"""
+        entry = self._poses.get(char)
+        if entry is not None and entry.pose != pose:
+            self._on_show(char=char, pose=pose, position=entry.position)
+
     def _on_show(self, **kwargs: Any) -> None:
         """角色立绘显示事件（ShowCommand → "show"）。"""
         if self.resource_manager is None or self.layers is None:
@@ -468,13 +476,14 @@ class Game:
         if not char or not pose:
             return
 
-        image_path = f"images/{char}-{pose}.png"
+        image_path = self._portrait_files.get((char, pose), f"images/{char}-{pose}.png")
         img = self.resource_manager.get_image(image_path)
         if img is None:
             logger.warning("立绘未找到: %s", image_path)
             return
 
         # 移除同角色旧立绘
+        previous = self._poses.get(char)
         if char in self._char_sprites:
             self.layers.remove_sprite(self._char_sprites[char])
 
@@ -493,6 +502,9 @@ class Game:
         self._poses[char] = CharEntry(char, pose, position)
         actor = self.layers.show_sprite(Layer.MID, img, (x, 0))
         actor.scale_to(scale, 0)
+        if previous and previous.position == position and previous.pose != pose and not self.fast_forward:
+            actor.set_opacity(210)
+            actor.fade_to(255, .14)
         self._char_sprites[char] = actor
         logger.info("立绘已显示: %s (%s) at %s", char, pose, position)
 

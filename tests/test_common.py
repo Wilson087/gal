@@ -1,4 +1,5 @@
 """共通线的全部选项路径，直接驱动运行时的命令协程。"""
+import json
 from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,8 +16,22 @@ class Recorder:
     def __init__(self):
         self.lines = []
         self.ended = False
+        self.positions = {}
+        self.changes = []
 
     def emit(self, event, **data):
+        if event == "scene_start":
+            self.positions.clear()
+        elif event == "show":
+            self.positions[data["char"]] = (data["pose"], data["position"])
+        elif event == "hide":
+            self.positions.pop(data["char"], None)
+        elif event == "pose":
+            char = data["char"]
+            old, position = self.positions[char]
+            assert old != data["pose"]
+            self.positions[char] = (data["pose"], position)
+            self.changes.append((len(self.lines), char, data["pose"]))
         if event == "dialogue":
             self.lines.append(data["text"])
         if event == "scene_end":
@@ -49,6 +64,9 @@ def walk(decisions):
                                    ("headphones_only", "tapped_back")]):
         assert exe.flags[pair[decisions[index]]]
         assert pair[1-decisions[index]] not in exe.flags
+    assert 9 <= len(bus.changes) <= 11
+    for previous, current in zip(bus.changes, bus.changes[1:]):
+        assert current[0] - previous[0] >= 10
     return len(bus.lines), sum(map(len, bus.lines))
 
 
@@ -87,9 +105,15 @@ def test_checkpoint_before_every_choice():
 def test_assets():
     cmds, _ = parse(SCRIPT, debug=False)
     root = Path("resources")
+    characters = json.loads((root / "data/characters.json").read_text(encoding="utf8"))["characters"]
+    portraits = {(c["script_name"], pose): root / path for c in characters.values()
+                 for pose, path in c.get("portraits", {}).items()}
     for cmd in cmds:
         if isinstance(cmd, ShowCommand):
-            assert (root / "images" / f"{cmd.char}-{cmd.pose}.png").is_file()
+            fallback = root / "images" / f"{cmd.char}-{cmd.pose}.png"
+            assert portraits.get((cmd.char, cmd.pose), fallback).is_file()
+        if isinstance(cmd, DialogueCommand) and cmd.pose:
+            assert portraits[cmd.pose].is_file()
         if isinstance(cmd, SceneCommand):
             assert (root / "images" / f"{cmd.scene_id}.png").is_file()
         if isinstance(cmd, BGMCommand) and cmd.track != "静默":

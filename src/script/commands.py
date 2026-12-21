@@ -112,12 +112,17 @@ class DialogueCommand(Command):
 
     blocking = True
 
-    def __init__(self, speaker: str, text: str, voice: str | None = None) -> None:
+    def __init__(self, speaker: str, text: str, voice: str | None = None,
+                 pose: tuple[str, str] | None = None) -> None:
         self.speaker = speaker
         self.text = text
         self.voice = voice
+        self.pose = pose
 
     def execute(self, game: Game) -> Generator[None, None, None]:
+        if self.pose:
+            char, pose = self.pose
+            game.events.emit("pose", char=char, pose=pose)
         game.events.emit(
             "dialogue", speaker=self.speaker, text=self.text, voice=self.voice,
         )

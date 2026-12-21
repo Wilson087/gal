@@ -738,28 +738,38 @@ class Parser:
         speaker = ""
         text = token.value
         
+        tags = ("[voice", "[pose")
         t = self._lexer.peek(None)
         if t is not None and self._is_literal(t) and not (
-            t.type == TokenType.LITERAL and t.value == "[voice"
+            t.type == TokenType.LITERAL and t.value in tags
         ):
             speaker = text
             text = self._lexer.next().value
 
         voice = None
-        tag = self._lexer.peek(None)
-        if tag is not None and tag.type == TokenType.LITERAL and tag.value == "[voice":
+        pose = None
+        # 差分附着在对白上，不增加命令序号，旁白也可指定画面中的角色。
+        while (tag := self._lexer.peek(None)) is not None:
+            if tag.type != TokenType.LITERAL or tag.value not in tags:
+                break
             self._lexer.next()
-            self._get_token(self._check_t(TokenType.COLON), self._err("语音标签缺少冒号"))
-            clip = self._get_token(self._is_literal, self._err("缺少语音文件名"))
-            if not clip.value.endswith("]") or len(clip.value) < 2:
-                raise ScriptSyntaxError("语音标签应为 [voice:文件名]")
-            voice = clip.value[:-1]
+            self._get_token(self._check_t(TokenType.COLON), self._err("对白标签缺少冒号"))
+            value = self._get_token(self._is_literal, self._err("缺少对白标签内容")).value
+            if not value.endswith("]") or len(value) < 2:
+                raise ScriptSyntaxError("对白标签应为 [voice:文件名] 或 [pose:角色/表情]")
+            if tag.value == "[voice":
+                voice = value[:-1]
+            else:
+                char, _, expression = value[:-1].partition("/")
+                if not char or not expression or "/" in expression:
+                    raise ScriptSyntaxError("立绘标签应为 [pose:角色/表情]")
+                pose = (char, expression)
 
         self.debug_builder.append_command(
             script_debug.Command((speaker, text), c_l=token.location, p_l=t.location if t is not None else token.location)
         )
 
-        return DialogueCommand(speaker=speaker, text=text, voice=voice)
+        return DialogueCommand(speaker=speaker, text=text, voice=voice, pose=pose)
 
     def parse(self) -> Generator[Command]:
         while (t := self._lexer.peek(None)) is not None:

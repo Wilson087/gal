@@ -103,6 +103,18 @@ class TestParser(unittest.TestCase):
         self.assertEqual(cmd.speaker, "前辈")
         self.assertEqual(cmd.text, "早上好～")
 
+    def test_inline_portraits_keep_checkpoints_and_voice(self) -> None:
+        path = _write_ws(
+            '"她翻开书。" [pose:穹/朗读]\n'
+            '"穹" "第一句。" [voice:line01] [pose:澪/害羞]\n'
+            '"澪" "嗯。" [pose:澪/落寞] [voice:line02]\n'
+        )
+        cmds, _ = parse(path)
+        self.assertEqual(len(cmds), 3)
+        self.assertEqual([(c.speaker, c.pose, c.voice) for c in cmds if isinstance(c, DialogueCommand)],
+                         [("", ("穹", "朗读"), None), ("穹", ("澪", "害羞"), "line01"),
+                          ("澪", ("澪", "落寞"), "line02")])
+
     def test_parse_narration_voice(self) -> None:
         path = _write_ws('"早上好" [voice:narrator]\n')
         cmds, _ = parse(path)
