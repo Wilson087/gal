@@ -15,8 +15,10 @@ class StoryMenu:
         self.batch = batch
         self.saves = saves
         self.action = action
+        self.confirmations: dict[str, bool] = {}
         self.mode = ""
         self.page = 0
+        self.focus = -1
         self.confirm: int | None = None
         self.deleting = False
         self._revision: tuple[int, int, int] | None = None
@@ -35,6 +37,7 @@ class StoryMenu:
             obj.delete()
         self.items.clear()
         self.buttons.clear()
+        self.focus = -1
 
     def back(self) -> None:
         """确认框回到原页，列表回到打开它的页面。"""
@@ -53,12 +56,18 @@ class StoryMenu:
         self.items.append(pyglet.shapes.RoundedRectangle(
             165, 89, 950, 542, 30, color=PAPER, batch=self.batch, group=self.groups[1]))
         self.deleting = deleting
-        title = {"save": "保存进度   /   SAVE", "load": "读取进度   /   LOAD",
+        title = {"about": "关于   /   ABOUT", "reset": "恢复默认   /   RESET",
+                 "quick_save": "快速保存   /   QUICK SAVE", "quick_load": "快速读取   /   QUICK LOAD",
+                 "save": "保存进度   /   SAVE", "load": "读取进度   /   LOAD",
                  "title": "返回标题   /   TITLE", "quit": "退出游戏   /   EXIT"}[mode]
         if deleting:
             title = "删除存档   /   DELETE"
         self.text(title, 214, 575, 20, PINK)
-        if mode in ("title", "quit") or confirm is not None:
+        if mode == "about":
+            self.text(message, 640, 397, 18, INK, True)
+            self.button(543, 265, 195, 53, -1, "关闭")
+            return
+        if mode in ("title", "quit", "reset", "quick_save", "quick_load") or confirm is not None:
             self._confirmation()
             return
         occupied = set(self.saves.list_slots())
@@ -98,10 +107,16 @@ class StoryMenu:
                 info = data.timestamp[:16].replace("T", " ") + "    " + preview[:25]
             self.text(info, 640, 393, 13, MUTED, True)
             self.text("存档和对应缩略图将被删除，无法撤销。", 640, 351, 13, PINK, True)
+        elif self.mode == "reset":
+            question = "恢复所有设置的默认值？存档与鉴赏记录会保留。"
+        elif self.mode == "quick_save":
+            question = "保存当前进度？已有快速存档将被覆盖。"
+        elif self.mode == "quick_load":
+            question = "读取快速存档？未保存的进度将丢失。"
         elif self.mode == "title":
             question = "返回标题？未保存的进度将丢失。"
         elif self.mode == "quit":
-            question = "确定要退出游戏吗？"
+            question = "确定要退出游戏吗？未保存的进度将丢失。"
         elif self.mode == "save":
             question = f"覆盖第 {self.confirm or 100:02d} 号存档？"
         else:
@@ -127,16 +142,41 @@ class StoryMenu:
                                 anchor_y="center", anchor_x="center" if center else "left",
                                 color=(*color, 255), batch=self.batch, group=self.groups[4]))
 
-    def button(self, x: int, y: int, w: int, h: int, slot: int, caption: str) -> None:
-        color = SEA if slot < 0 else (231, 243, 247)
+    def _button_color(self, slot: int) -> tuple[int, int, int]:
         if self.deleting and slot == -2:
-            color = (196, 48, 92)
+            return (196, 48, 92)
+        return SEA if slot < 0 else (231, 243, 247)
+
+    def button(self, x: int, y: int, w: int, h: int, slot: int, caption: str) -> None:
+        color = self._button_color(slot)
         rect = pyglet.shapes.RoundedRectangle(x=x, y=y, width=w, height=h, radius=16, color=color,
                                               batch=self.batch, group=self.groups[2])
         self.items.append(rect)
         self.buttons.append((rect, slot))
         if caption:
             self.text(caption, x+w//2, y+h//2, 13, WHITE, True)
+
+    def navigate(self, direction: int, in_game: bool) -> None:
+        """按键移动到可见按钮，确认默认落在取消，删除只允许显式点击发起。"""
+        if not self.buttons:
+            return
+        if direction == 0:
+            if self.focus < 0:
+                if self.buttons[0][1] != -1:
+                    return
+                self.focus = 0
+            rect, _ = self.buttons[self.focus]
+            self.click(int(rect.x + rect.width / 2), int(rect.y + rect.height / 2), in_game)
+            return
+        if self.focus >= 0:
+            rect, slot = self.buttons[self.focus]
+            rect.color = self._button_color(slot)
+        if self.focus < 0:
+            self.focus = 0 if direction > 0 else len(self.buttons) - 1
+        else:
+            self.focus = (self.focus + direction) % len(self.buttons)
+        rect, slot = self.buttons[self.focus]
+        rect.color = PINK if slot < 0 else (255, 210, 225)
 
     def click(self, x: int, y: int, in_game: bool) -> None:
         # 删除按钮位于存档卡片内部，必须先消费点击。
@@ -158,7 +198,9 @@ class StoryMenu:
                 self.show(self.mode, (self.page + (1 if slot == -4 else -1)) % 17)
             elif self.mode == "load" and self.saves.load(slot) is None:
                 self.show(self.mode, self.page, "这个位置没有可读取的存档")
-            elif (self.mode == "save" and slot in self.saves.list_slots()) or (self.mode == "load" and in_game):
+            elif self.confirmations.get(self.mode, True) and (
+                (self.mode == "save" and slot in self.saves.list_slots()) or (self.mode == "load" and in_game)
+            ):
                 self.show(self.mode, self.page, confirm=slot)
             else:
                 self.action(self.mode, slot)

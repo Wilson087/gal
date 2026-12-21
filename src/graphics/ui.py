@@ -39,7 +39,8 @@ import pyglet.window
 from pyglet.graphics import Batch, Group
 
 from core.events import Event, EventBus
-from systems.preferences import Preferences
+from systems.preferences import Preferences, RANGES, DEFAULTS, CONFIRMATIONS
+from .keyboard import KeyboardDiagram
 
 logger = logging.getLogger(__name__)
 
@@ -158,8 +159,11 @@ class DialogBox(UIElement):
         self._tools: list[pyglet.text.Label] = []
         self._shortcuts: list[pyglet.text.Label] = []
         self._age = self._fraction = 0.0
+        self.auto_delay = 1.4
+        self.box_alpha = 236
         self.auto = False
         self._auto_time = 0.0
+        self.voice: str | None = None
         self._tool_hover = -1
         self._name_label: pyglet.text.Label | None = None
         self._text_label: pyglet.text.Label | None = None
@@ -193,6 +197,7 @@ class DialogBox(UIElement):
                 "text": self._full_text,
             })
 
+        self.voice = voice
         self._fraction = self._auto_time = 0.0
         self._current_speaker = name
         self._full_text = text
@@ -217,12 +222,12 @@ class DialogBox(UIElement):
 
         self._age += dt
         if self._box and self._age - dt < .32:
-            self._box.opacity = round(170 + 66 * enter(self._age / .32))
+            self._box.opacity = round(self.box_alpha * (.72 + .28 * enter(self._age / .32)))
         if self._indicator:
             self._indicator.y = 53 + 3 * sin(self._age * 5)
         if self._finished:
             self._auto_time += dt
-            if self.auto and self._auto_time >= 1.4 + len(self._full_text) * .045:
+            if self.auto and self._auto_time >= self.auto_delay + len(self._full_text) * .045:
                 self._auto_time = 0
                 self.handle_click(0, 0)
             self._indicator_timer += dt
@@ -283,6 +288,16 @@ class DialogBox(UIElement):
             entries.append({"speaker": self._current_speaker, "text": self._full_text})
         return entries
 
+    def toggle_auto(self) -> None:
+        self.auto = not self.auto
+        self._auto_time = 0
+        self.hover_tool(self._tool_hover)
+
+    def set_opacity(self, value: float) -> None:
+        self.box_alpha = round(255 * value)
+        if self._box:
+            self._box.opacity = self.box_alpha
+
     def set_speed(self, chars_per_second: float) -> None:
         """动态调整打字速度。"""
         self._chars_per_second = chars_per_second
@@ -324,7 +339,7 @@ class DialogBox(UIElement):
         self._box = pyglet.shapes.RoundedRectangle(
             x=x, y=y, width=w - 2 * x, height=158, radius=22,
             color=PAPER, batch=self._batch, group=back)
-        self._box.opacity = 170
+        self._box.opacity = round(self.box_alpha * .72)
         self._badge = pyglet.shapes.RoundedRectangle(
             x=x + 30, y=166, width=184, height=43, radius=21,
             color=PINK, batch=self._batch, group=front)
@@ -627,6 +642,12 @@ class BacklogViewer(UIElement):
             return
         self._apply_scroll()
 
+    def page(self, direction: int) -> None:
+        if direction < 0 and self._scroll_offset == 0:
+            self.hide()
+            return
+        self.handle_scroll(direction * (self._content_top - self._content_bottom - 76) / 40)
+
     def handle_scroll(self, dy: float) -> None:
         """鼠标滚轮滚动。
 
@@ -814,23 +835,35 @@ class _Slider:
         self.handle.x = int(self.bar.x + t * self.bar.width - self.handle.width / 2)
 
     def _update_label(self) -> None:
-        if self.max_val <= 1.0:
+        if self.name == "自动等待":
+            self.value_label.text = f"{self.current:.1f} 秒"
+        elif self.name == "快进速度":
+            self.value_label.text = f"{self.current:.1f} 句/秒"
+        elif self.max_val <= 1.0:
             self.value_label.text = f"{int(self.current * 100)}%"
         else:
             self.value_label.text = f"{int(self.current)}"
 
 
 class SettingsPanel(UIElement):
-    """设置面板 — 6 个滑块 + 全屏切换按钮。
+    """系统设置，六个分页共享偏好与底栏。"""
 
-    模态面板，显示时阻塞其他 UI。构造时注入 AudioManager 和 Window
-    以实时调整音量和全屏。
-    """
-
-    _PANEL_COLOR = PAPER
-    _PANEL_ALPHA = 247
-    _BUTTON_COLOR = SEA
-    _BUTTON_ALPHA = 245
+    PAGES = (
+        ("显示", "DISPLAY", "切换窗口与全屏，调整标题画面左侧的浅色遮罩。"),
+        ("程序", "PROGRAM", "调整持续快进与按住 Ctrl 快进的速度。遇到选项自动停止。"),
+        ("文本", "TEXT", "调整逐字显示速度，以及自动模式下的基础等待时间。"),
+        ("声音", "SOUND", "分别调整各声道音量。主音量会影响所有声音。"),
+        ("确认", "DIALOG", "开启后，执行对应操作前会询问。永久删除存档始终需要确认。"),
+        ("快捷键", "SHORTCUT", "将鼠标移到青色键帽或说明上查看功能。左右键切换分页。"),
+    )
+    CONTROLS = (
+        (("菜单遮罩", "overlay"),),
+        (("快进速度", "skip_rate"),),
+        (("文本速度", "speed"), ("自动等待", "delay"), ("对话框不透明度", "opacity")),
+        (("主音量", "master"), ("背景音乐", "bgm"), ("角色语音", "voice"), ("音效", "se")),
+        (),
+        (),
+    )
 
     def __init__(
         self,
@@ -854,10 +887,8 @@ class SettingsPanel(UIElement):
         self._window = window
 
         self._panel_bg: pyglet.shapes.RoundedRectangle | None = None
-        self._shade: pyglet.shapes.Rectangle | None = None
         self._fills: dict[str, pyglet.shapes.Rectangle] = {}
         self._age = 0.0
-        self._title_label: pyglet.text.Label | None = None
         self.preferences = Preferences()
         self._sliders: dict[str, _Slider] = {}
         self._dragging_slider: str | None = None
@@ -865,8 +896,17 @@ class SettingsPanel(UIElement):
         self._fullscreen_btn_rect: pyglet.shapes.RoundedRectangle | None = None
         self._fullscreen_btn_label: pyglet.text.Label | None = None
         self._title_button: pyglet.shapes.RoundedRectangle | None = None
-        self._title_button_label: pyglet.text.Label | None = None
         self._on_title: Callable[[], None] | None = None
+        self.page = 0
+        self._extras: list[pyglet.shapes.ShapeBase | pyglet.text.Label] = []
+        self._keyboard: KeyboardDiagram | None = None
+        self._help: pyglet.text.Label | None = None
+        self._preview: pyglet.shapes.RoundedRectangle | None = None
+        self._hover_tab = -1
+        self._tabs: list[pyglet.shapes.Polygon] = []
+        self._switches: list[tuple[int, int, str, bool]] = []
+        self.on_option: Callable[[str, float], None] | None = None
+        self.on_action: Callable[[str], None] | None = None
 
         # 文本速度回调（由 UIManager 注入）
         self._on_text_speed_change: Callable[[float], None] | None = None
@@ -902,12 +942,43 @@ class SettingsPanel(UIElement):
         if self._on_hide_callback is not None:
             self._on_hide_callback()
 
+    def select_page(self, index: int) -> None:
+        self.page = index % len(self.PAGES)
+        self._dragging_slider = None
+        self._ensure_objects()
+
+    def _tab_at(self, x: float, y: float) -> int:
+        if 568 <= y < 630:
+            offset = x - 194 - 25 * (y - 568) / 62
+            if 0 <= offset < 176 * len(self.PAGES) and offset % 176 <= 172:
+                return int(offset // 176)
+        return -1
+
+    def motion(self, x: float, y: float) -> None:
+        tab = self._tab_at(x, y)
+        if self._hover_tab != tab:
+            for i, shape in enumerate(self._tabs):
+                shape.color = PAPER if i == self.page else PINK if i == tab else (32, 153, 166)
+            self._hover_tab = tab
+        help_text = self._keyboard.point(x, y) if self._keyboard else ""
+        text = help_text or self.PAGES[tab if tab >= 0 else self.page][2]
+        if self._help and self._help.text != text:
+            self._help.text = text
+
+    def reset_defaults(self) -> None:
+        self.preferences.confirm.update(CONFIRMATIONS)
+        for key, value in DEFAULTS.items():
+            self._change(key, value)
+        if self._window and self._window.fullscreen:
+            self._window.set_fullscreen(False)
+        self.preferences.fullscreen = False
+        self.preferences.save()
+        self.select_page(self.page)
+
     def update(self, dt: float) -> None:
         if not self._visible:
             return
         self._age += dt
-        if self._shade:
-            self._shade.opacity = round(115 * enter(self._age / .25))
         for i, (name, slider) in enumerate(self._sliders.items()):
             t = enter((self._age - .025 * i) / .32)
             ratio = (slider.current - slider.min_val) / (slider.max_val - slider.min_val)
@@ -916,11 +987,32 @@ class SettingsPanel(UIElement):
             slider.label.opacity = slider.value_label.opacity = round(255 * t)
 
     def handle_click(self, x: float, y: float) -> bool:
-        """处理点击：全屏按钮 / 滑块 / 滑轨 / 面板外关闭。
+        """处理分页、底栏、确认开关、全屏和滑块。
 
         Returns:
             True 表示事件已消费。
         """
+        tab = self._tab_at(x, y)
+        if tab >= 0:
+            if self.page != tab:
+                self.select_page(tab)
+            return True
+        if 19 <= y <= 63:
+            if 784 <= x <= 931:
+                self.hide()
+                return True
+            if self.on_action:
+                if 944 <= x <= 1091:
+                    self.on_action("reset")
+                    return True
+                if 1104 <= x <= 1251:
+                    self.on_action("quit")
+                    return True
+        for sx, sy, option, enabled in self._switches:
+            if sx <= x <= sx + 103 and sy <= y <= sy + 35:
+                self.preferences.confirm[option] = enabled
+                self.select_page(self.page)
+                return True
         if self._title_button is not None and self._on_title is not None:
             r = self._title_button
             if r.x <= x <= r.x + r.width and r.y <= y <= r.y + r.height:
@@ -977,79 +1069,105 @@ class SettingsPanel(UIElement):
     def _ensure_objects(self) -> None:
         self._delete_objects()
 
-        pw = pct_x(60, self._width)
-        ph = pct_y(72, self._height)
-        px = (self._width - pw) // 2
-        py = (self._height - ph) // 2
-
         self._age = 0
-        self._shade = pyglet.shapes.Rectangle(
-            0, 0, self._width, self._height, color=INK, batch=self._batch,
-            group=Group(order=-2, parent=self._group))
-        self._shade.opacity = 0
+        self._hover_tab = -1
+        bg = Group(order=-4, parent=self._group)
+        base = Group(order=-3, parent=self._group)
+        front = Group(order=-2, parent=self._group)
+        batch = self._batch
+
+        def text(value, x, y, size=13, color=INK, anchor="left", bold=False):
+            item = make_label(value, font_name=self._font_name, x=x, y=y, font_size=size,
+                              weight="bold" if bold else "normal", color=(*color, 255),
+                              anchor_x=anchor, anchor_y="center", batch=batch, group=self._group)
+            self._extras.append(item)
+            return item
+
+        def block(x, y, w, h, color, radius=10, group=base):
+            shape = pyglet.shapes.RoundedRectangle(x=x, y=y, width=w, height=h, radius=radius,
+                                                   color=color, batch=batch, group=group)
+            self._extras.append(shape)
+            return shape
+
         self._panel_bg = pyglet.shapes.RoundedRectangle(
-            radius=30,
-            x=px, y=py, width=pw, height=ph,
-            color=self._PANEL_COLOR, batch=self._batch, group=Group(order=-1, parent=self._group),
-        )
-        self._panel_bg.opacity = self._PANEL_ALPHA
+            x=8, y=8, width=1264, height=704, radius=8, color=PAPER, batch=batch, group=bg)
+        self._extras.append(pyglet.shapes.Rectangle(0, 0, 1280, 720, color=(253, 243, 246),
+                                                   batch=batch, group=Group(order=-5, parent=self._group)))
+        for i in range(40):
+            color = tint((247, 145, 173), (117, 207, 201), i / 39)
+            self._extras.append(pyglet.shapes.Rectangle(i*32, 568, 32, 152, color=color,
+                                                       batch=batch, group=base))
+        text("SYSTEM", 32, 670, 36, WHITE, bold=True)
+        text("系 统 设 置", 38, 610, 16, WHITE, bold=True)
+        block(330, 647, 755, 53, (255, 248, 250), group=front)
+        text("HELP", 349, 674, 12, PINK, bold=True)
+        self._help = text(self.PAGES[self.page][2], 421, 674, 12)
+        for i, (title, english, _) in enumerate(self.PAGES):
+            x = 194 + i*176
+            active = i == self.page
+            shape = pyglet.shapes.Polygon((x,568),(x+25,630),(x+197,630),(x+172,568),
+                color=PAPER if active else (32,153,166), batch=batch, group=front)
+            self._tabs.append(shape)
+            text(title, x+100, 607, 15, PINK if active else WHITE, "center", True)
+            text(english, x+100, 582, 10, PINK if active else WHITE, "center")
 
-        self._title_label = make_label(
-            "系统设置   /   CONFIG", font_name=self._font_name, font_size=19, weight="bold",
-            x=px + 38, y=py + ph - pct_y(6, self._height),
-            color=(*PINK, 255),
-            anchor_x="left", anchor_y="center",
-            batch=self._batch, group=self._group,
-        )
+        block(8, 8, 1264, 71, (248, 240, 245), 7)
+        if self._on_title:
+            self._title_button = block(624, 19, 147, 44, SEA)
+            text("返回标题", 697, 41, 13, WHITE, "center", True)
+        for x, caption, color in [(784, "返回游戏" if self._on_title else "返回菜单", SEA),
+                                  (944, "恢复默认", SEA), (1104, "退出游戏", PINK)]:
+            block(x, 19, 147, 44, color)
+            text(caption, x+73, 41, 13, WHITE, "center", True)
+        text("←  →    切换分页        Esc    返回", 39, 41, 12, MUTED)
+        if self.page == 5:
+            self._keyboard = KeyboardDiagram(batch, self._group)
+            text("Shift + F2    快速保存      Shift + F3    快速读取", 46, 130, 12, INK, bold=True)
+            text("Alt + Enter    切换全屏", 46, 102, 11, MUTED)
+            return
 
-        # 滑块
-        labels = {"master": "主音量", "bgm": "背景音乐", "voice": "角色语音",
-                  "se": "音效", "speed": "文本速度", "overlay": "菜单遮罩"}
-        for i, (key, label) in enumerate(labels.items()):
-            mn, mx = (10.0, 200.0) if key == "speed" else (0.0, 1.0)
-            sy = py + ph - pct_y(14 + i * 8.5, self._height)
+        text(self.PAGES[self.page][0] + "设置", 173, 508, 22, PINK, bold=True)
+        text(self.PAGES[self.page][1] + "   /   SETTINGS", 1110, 503, 11, MUTED, "right")
+        self._extras.append(pyglet.shapes.Rectangle(170, 472, 940, 2, color=(205, 228, 247), batch=batch, group=base))
+        for i, (caption, key) in enumerate(self.CONTROLS[self.page]):
+            mn, mx = RANGES.get(key, (0.0, 1.0))
+            sy = 403 - 74*i
             self._sliders[key] = self._build_slider(
-                label, px, sy, pw, mn, mx, self.preferences.values[key],
-                partial(self._change, key),
-            )
-
+                caption, 127, sy, 1020, mn, mx, self.preferences.values[key],
+                partial(self._change, key))
             bar = self._sliders[key].bar
             self._fills[key] = pyglet.shapes.Rectangle(
-                bar.x, bar.y, 0, bar.height, color=(93, 203, 206), batch=self._batch,
+                bar.x, bar.y, 0, bar.height, color=(93, 203, 206), batch=batch,
                 group=Group(order=1, parent=self._group))
-        # 全屏按钮
-        btn_w = pct_x(20, self._width)
-        btn_h = 36
-        btn_x = px + (pw - btn_w) // 2
-        btn_y = py + pct_y(3, self._height)
-        if self._on_title is not None:
-            btn_x -= btn_w // 2 + 12
-            title_x = btn_x + btn_w + 24
-            self._title_button = pyglet.shapes.RoundedRectangle(
-                x=title_x, y=btn_y, width=btn_w, height=btn_h, radius=18,
-                color=PINK, batch=self._batch, group=self._group,
-            )
-            self._title_button_label = make_label(
-                "返回标题", font_name=self._font_name, font_size=self._font_size,
-                x=title_x + btn_w // 2, y=btn_y + btn_h // 2, color=(*WHITE, 255),
-                anchor_x="center", anchor_y="center", batch=self._batch, group=self._group,
-            )
-
-        self._fullscreen_btn_rect = pyglet.shapes.RoundedRectangle(
-            radius=18,
-            x=btn_x, y=btn_y, width=btn_w, height=btn_h,
-            color=self._BUTTON_COLOR, batch=self._batch, group=self._group,
-        )
-        self._fullscreen_btn_rect.opacity = self._BUTTON_ALPHA
-
-        fs_text = "全屏: 开" if (self._window and self._window.fullscreen) else "全屏: 关"
-        self._fullscreen_btn_label = make_label(
-            fs_text, font_name=self._font_name, font_size=self._font_size,
-            x=btn_x + btn_w // 2, y=btn_y + btn_h // 2,
-            color=(255, 255, 255, 255),
-            anchor_x="center", anchor_y="center",
-            batch=self._batch, group=self._group,
-        )
+        if self.page == 0:
+            text("显示模式", 178, 325, 15)
+            self._fullscreen_btn_rect = block(410, 303, 240, 44, SEA)
+            self._fullscreen_btn_label = text(
+                "全屏: 开" if self._window and self._window.fullscreen else "全屏: 关",
+                530, 325, 15, WHITE, "center")
+            text("F11   /   Alt + Enter", 683, 325, 13, MUTED)
+        if self.page == 4:
+            captions = {"save": "覆盖存档", "load": "游戏中读取存档", "quick_save": "快速保存",
+                        "quick_load": "快速读取", "title": "返回标题", "quit": "退出游戏",
+                        "reset": "恢复默认设置"}
+            for i, (option, caption) in enumerate(captions.items()):
+                x, y = 181 + 342 * (i % 3), 381 - 112 * (i // 3)
+                text(caption, x, y+57, 14, INK, bold=True)
+                for enabled, sx in ((True, x), (False, x+110)):
+                    selected = self.preferences.confirm[option] == enabled
+                    block(sx, y, 103, 35, SEA if selected else (231, 239, 241))
+                    text("开启" if enabled else "关闭", sx+51, y+18, 12, WHITE if selected else MUTED, "center")
+                    self._switches.append((sx, y, option, enabled))
+            text("删除存档始终需要确认", 523, 184, 13, MUTED)
+        if self.page == 1:
+            text("按住 Ctrl 临时快进，按 F7 开启或停止持续快进。", 178, 315, 15, MUTED)
+            text("Shift + F2 快速保存，Shift + F3 快速读取。快速进度独立于手动存档。", 178, 263, 14, MUTED)
+        if self.page == 2:
+            block(170, 103, 940, 109, (100, 167, 170), 16)
+            self._preview = block(192, 117, 896, 81, PAPER, 15, front)
+            self._preview.opacity = round(255 * self.preferences.values["opacity"])
+            text("穹", 225, 158, 16, PINK, bold=True)
+            text("很久以前，有一座灯塔。每当有船经过，就把自己的影子借给它。", 290, 158, 15)
 
     def _build_slider(
         self,
@@ -1121,6 +1239,11 @@ class SettingsPanel(UIElement):
         elif key == "overlay":
             if self._on_overlay_change:
                 self._on_overlay_change(value)
+        elif key in ("opacity", "delay", "skip_rate"):
+            if key == "opacity" and self._preview:
+                self._preview.opacity = round(value * 255)
+            if self.on_option:
+                self.on_option(key, value)
         elif self._audio is not None:
             self._audio.set_volume(key, value)
 
@@ -1138,21 +1261,22 @@ class SettingsPanel(UIElement):
         for slider in self._sliders.values():
             slider.delete()
         self._sliders.clear()
-        for obj in (
-            self._shade, *self._fills.values(), self._panel_bg, self._title_label,
-            self._fullscreen_btn_rect, self._fullscreen_btn_label,
-            self._title_button, self._title_button_label,
-        ):
+        if self._keyboard:
+            self._keyboard.delete()
+            self._keyboard = None
+        for obj in (*self._fills.values(), *self._extras, *self._tabs, self._panel_bg):
             if obj is not None:
                 obj.delete()
         self._fills.clear()
-        self._shade = None
+        self._extras.clear()
+        self._tabs.clear()
+        self._switches.clear()
+        self._help = None
+        self._preview = None
         self._panel_bg = None
-        self._title_label = None
         self._fullscreen_btn_rect = None
         self._fullscreen_btn_label = None
         self._title_button = None
-        self._title_button_label = None
 
 
 # ── UIManager ─────────────────────────────────────────────────
@@ -1201,6 +1325,8 @@ class UIManager:
 
         # 文本速度回调：设置面板 → 对话框
         self.settings.set_text_speed_callback(self.dialog.set_speed)
+        self.settings.on_option = self._apply_option
+        self.settings.on_action = lambda mode: event_bus.emit("story_menu", mode=mode)
 
         # 订阅事件总线
         event_bus.on(Event.CLICK, self._on_click)
@@ -1220,9 +1346,15 @@ class UIManager:
         elif self.choice.visible:
             self.choice.update(dt)
             if self.dialog._box is not None:
-                self.dialog._box.opacity = 236
+                self.dialog._box.opacity = self.dialog.box_alpha
         elif self.dialog.visible:
             self.dialog.update(dt)
+
+    def _apply_option(self, key: str, value: float) -> None:
+        if key == "opacity":
+            self.dialog.set_opacity(value)
+        elif key == "delay":
+            self.dialog.auto_delay = value
 
     def reset_story(self, history: list[dict[str, str]] | None = None) -> None:
         self._concealed = False
@@ -1284,9 +1416,7 @@ class UIManager:
         if self.dialog.visible:
             tool = self.dialog.tool_at(x, y)
             if tool == 0:
-                self.dialog.auto = not self.dialog.auto
-                self.dialog._auto_time = 0
-                self.dialog.hover_tool(tool)
+                self.dialog.toggle_auto()
             elif tool == 1:
                 self.backlog.show(self.dialog.history_with_current())
             elif tool == 2:

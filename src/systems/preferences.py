@@ -6,13 +6,20 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-DEFAULTS = dict(master=1.0, bgm=1.0, voice=1.0, se=1.0, speed=60.0, overlay=0.55)
+DEFAULTS = dict(master=1.0, bgm=1.0, voice=1.0, se=1.0, speed=60.0, overlay=0.55,
+                delay=1.4, skip_rate=10.5, opacity=236 / 255)
+RANGES = {"speed": (10, 200), "delay": (.5, 5), "skip_rate": (3, 20), "opacity": (.4, 1)}
+
+
+CONFIRMATIONS = {"save": True, "load": True, "quick_save": False, "quick_load": True,
+                 "title": True, "quit": True, "reset": True}
 
 
 class Preferences:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path
         self.values = DEFAULTS.copy()
+        self.confirm = CONFIRMATIONS.copy()
         self.fullscreen = False
         if path is None:
             return
@@ -21,9 +28,14 @@ class Preferences:
             if not isinstance(data, dict):
                 return
             self.fullscreen = data.get("fullscreen") is True
+            confirm = data.get("confirm")
+            if isinstance(confirm, dict):
+                for key in self.confirm:
+                    if type(confirm.get(key)) is bool:
+                        self.confirm[key] = confirm[key]
             for key in self.values:
                 value = data.get(key)
-                lo, hi = (10, 200) if key == "speed" else (0, 1)
+                lo, hi = RANGES.get(key, (0, 1))
                 if type(value) in (int, float) and lo <= value <= hi and math.isfinite(value):
                     self.values[key] = float(value)
         except FileNotFoundError:
@@ -37,7 +49,7 @@ class Preferences:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            data = dict(self.values, fullscreen=self.fullscreen)
+            data = dict(self.values, fullscreen=self.fullscreen, confirm=self.confirm)
             tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
             tmp.replace(self.path)
         except OSError:

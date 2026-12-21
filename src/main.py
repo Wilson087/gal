@@ -18,6 +18,7 @@ from pyglet.window import mouse
 from config import AppConfig
 from core.events import Event
 from core.game import Game
+from core.shortcuts import dispatch
 from graphics.typography import resize_text
 
 logger = logging.getLogger("v2.5")
@@ -93,38 +94,12 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
     # ── 输入 ──────────────────────────────────────────────
 
     def on_key_press(self, symbol: int, modifiers: int) -> None:
-        """键盘事件。
-
-        - F11: 切换全屏。
-        - ESC: 返回上一层或确认退出。
-        - 其余按键: 转发到 EventBus，由 UI 等子系统消费。
-        """
-        if symbol == key.F11:
-            self._game.ui_manager.settings.toggle_fullscreen()
-            logger.info(
-                "Fullscreen toggled: %s",
-                "ON" if self.fullscreen else "OFF",
-            )
-        elif symbol == key.ESCAPE:
-            self._game.handle_escape()
-        elif self._game.story_menu.mode:
-            return
-        elif symbol in (key.LCTRL, key.RCTRL):
-            ui = self._game.ui_manager
-            if ui.dialog.visible and not (ui.settings.visible or ui.backlog.visible or ui.choice.visible):
-                self._game.fast_forward = True
-                ui.dialog.auto = False
-                ui.dialog.hover_tool(-1)
-        elif symbol in (key.F5, key.F9):
-            self._game.open_story_menu("save" if symbol == key.F5 else "load")
-        else:
-            self._game.events.emit(
-                Event.KEY_PRESS, symbol=symbol, modifiers=modifiers
-            )
+        dispatch(self._game, symbol, modifiers)
 
     def on_key_release(self, symbol: int, modifiers: int) -> None:
-        if symbol in (key.LCTRL, key.RCTRL):
+        if symbol in (key.LCTRL, key.RCTRL) and self._game.skip_held:
             self._game.fast_forward = False
+            self._game.skip_held = False
 
     def on_mouse_press(
         self, x: int, y: int, button: int, modifiers: int
@@ -170,6 +145,7 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
     def on_deactivate(self) -> None:
         """窗口失去焦点 — 暂停游戏逻辑。"""
         self._game.fast_forward = False
+        self._game.skip_held = False
         self._game.paused = True
         logger.debug("Window deactivated — game paused")
 

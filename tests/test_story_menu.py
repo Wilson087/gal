@@ -44,6 +44,17 @@ class TestStoryMenu(unittest.TestCase):
         self.assertEqual(len(self.menu.delete_buttons), 1)
         self.action.assert_not_called()
 
+    def test_keyboard_confirmation_does_not_fall_through(self):
+        self.menu.show("title")
+        self.menu.navigate(0, True)
+        self.action.assert_not_called()
+        self.assertFalse(self.menu.mode)
+        self.menu.show("title")
+        self.menu.navigate(1, True)
+        self.menu.navigate(1, True)
+        self.menu.navigate(0, True)
+        self.action.assert_called_once_with("title", 0)
+
     def test_final_page_and_zero_slot(self):
         self.saves.save(0, SaveData())
         self.menu.show("save", page=16)

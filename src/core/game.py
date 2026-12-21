@@ -64,6 +64,7 @@ class Game:
         except (ValueError, OSError):
             logger.warning("读取鉴赏记录失败")
         self.fast_forward = False
+        self.skip_held = False
         self._skip_time = 0.0
         self._scene_id = self._track = ""
         self._poses: dict[str, CharEntry] = {}
@@ -143,6 +144,7 @@ class Game:
 
         # ── Layer 3: 存档 ────────────────────────────────
         self.save_system: SaveSystem = SaveSystem(save_root=self.config.save_path)
+        self.quick_saves = SaveSystem(save_root=Path(self.config.save_path) / "quick")
         self.register("save_system", self.save_system)
         logger.info("Layer 3: SaveSystem 已初始化")
 
@@ -154,6 +156,13 @@ class Game:
         # ── Layer 10: 图层管理器 + UI ────────────────────
         self.layers: LayerManager = LayerManager(self.config.width, self.config.height)
         self.register("layers", self.layers)
+        from graphics.typography import label
+        self._notice = label("", x=self.config.width // 2, y=self.config.height - 50,
+                             anchor_x="center", anchor_y="center", font_name="Microsoft YaHei",
+                             font_size=14, weight="bold")
+        self._notice_bg = pyglet.shapes.RoundedRectangle(
+            self.config.width // 2 - 175, self.config.height - 72, 350, 44, 20, color=(49, 70, 103))
+        self._notice_time = 0.0
         self.back_button = BackButton(self.config.width, self.config.height)
         self.story_menu = StoryMenu(self.layers.batch, self.save_system, self._story_action)
         self.events.on("story_menu", self.open_story_menu)
@@ -257,7 +266,28 @@ class Game:
             self.ui_manager.settings.apply_preferences(
                 Preferences(Path(self.config.save_path) / "preferences.json")
             )
+        self.story_menu.confirmations = self.ui_manager.settings.preferences.confirm
         self._show_main_menu()
+
+    def notify(self, message: str) -> None:
+        self._notice.text = message
+        self._notice_time = 1.6
+
+    def start_skip(self, *, held: bool) -> None:
+        self.skip_held = held
+        self._skip_time = 0
+        self.fast_forward = True
+        self.ui_manager.dialog.auto = False
+        self.ui_manager.dialog.hover_tool(-1)
+        if not held:
+            self.notify("快进中   ·   F7 停止")
+
+    def replay_voice(self) -> None:
+        voice = self.ui_manager.dialog.voice
+        if not voice:
+            self.notify("本句没有配音")
+        elif not self._play_clip("voice", voice):
+            self.notify("未找到本句语音文件")
 
     # ── 游戏循环 — 状态分发 ────────────────────────────────
 
@@ -267,6 +297,7 @@ class Game:
         Args:
             dt: delta 时间（秒）。
         """
+        self._notice_time = max(0, self._notice_time - dt)
         if self._paused or self.story_menu.mode:
             return
 
@@ -279,7 +310,7 @@ class Game:
             self.script_executor.update()
             if self.fast_forward and self.ui_manager.dialog.visible and not self.ui_manager.choice.visible:
                 self._skip_time += dt
-                if self._skip_time >= .095 and self.script_executor.checkpoint is not None:
+                if self._skip_time >= 1 / self.ui_manager.settings.preferences.values["skip_rate"] and self.script_executor.checkpoint is not None:
                     self.ui_manager.dialog.finish()
                     self.script_executor.on_dialogue_next()
                     self._skip_time = 0
@@ -309,6 +340,9 @@ class Game:
             # MusicRoom / CharacterViewer 的 overlay 如有需要在此
 
         self.events.emit(Event.DRAW)
+        if self._notice_time and not self.story_menu.mode and not self.ui_manager.settings.visible:
+            self._notice_bg.draw()
+            self._notice.draw()
         caption = self._back_caption()
         if caption:
             self.back_button.draw(caption)
@@ -346,7 +380,7 @@ class Game:
             self._return_to_previous()
             return True
         if self._state == GameState.TITLE:
-            self.story_menu.show("quit")
+            self.open_story_menu("quit")
             return True
         return False
 
@@ -359,6 +393,7 @@ class Game:
             self.story_menu.click(x, y, self.state == GameState.NOVEL)
             return
         if self._state == GameState.NOVEL:
+            self.fast_forward = False
             self.events.emit(Event.CLICK, x=x, y=y)
         elif self._state == GameState.TITLE:
             # 设置面板打开时，点击由 UIManager 路由到 settings
@@ -377,6 +412,9 @@ class Game:
         """鼠标移动 — 按状态分发（由 GameWindow 直接调用，不走 EventBus）。"""
         self.back_button.motion(x, y)
         if self.story_menu.mode:
+            return
+        if self.ui_manager.settings.visible:
+            self.ui_manager.settings.motion(x, y)
             return
         if self._state == GameState.NOVEL:
             if self.ui_manager is not None:
@@ -444,7 +482,7 @@ class Game:
             self._play_clip("voice", voice)
         self.ui_manager.dialog.show_text(speaker, text, voice)
 
-    def _play_clip(self, channel: Literal["voice", "se"], name: str) -> None:
+    def _play_clip(self, channel: Literal["voice", "se"], name: str) -> bool:
         for ext in ("", ".ogg", ".wav", ".mp3"):
             source = self.resource_manager.get_audio(f"{channel}/{name}{ext}")
             if source is not None:
@@ -452,7 +490,8 @@ class Game:
                     self.audio.play_voice(source)
                 else:
                     self.audio.play_se(source)
-                return
+                return True
+        return False
 
     def _on_se(self, clip: str) -> None:
         if not self.fast_forward:
@@ -738,14 +777,37 @@ class Game:
 
     def open_story_menu(self, mode: str) -> None:
         ui = self.ui_manager
-        if self.story_menu.mode or ui.backlog.visible or (ui.settings.visible and mode != "title"):
+        if self.story_menu.mode or ui.backlog.visible:
             return
-        if self.state == GameState.NOVEL or (mode == "load" and self.state == GameState.TITLE):
-            self.fast_forward = False
+        if ui.settings.visible and mode not in ("title", "quit", "reset"):
+            return
+        if self.state != GameState.NOVEL and not (
+            self.state == GameState.TITLE and mode in ("load", "quick_load", "quit", "reset")
+        ):
+            return
+        self.fast_forward = False
+        if mode == "quick_load" and not self.quick_saves.revision(0):
+            self.notify("暂无快速存档")
+            return
+        if mode not in ("save", "load") and not ui.settings.preferences.confirm[mode]:
+            self._story_action(mode, 0)
+        else:
             self.story_menu.show(mode)
 
     def _story_action(self, mode: str, slot: int) -> None:
         menu = self.story_menu
+        if mode == "reset":
+            menu.close()
+            self.ui_manager.settings.reset_defaults()
+            return
+        if mode == "quick_load":
+            menu.close()
+            data = self.quick_saves.load(0)
+            if data and self._apply_save_data(data):
+                self.notify("已读取快速存档")
+            else:
+                self.notify("快速存档不可用")
+            return
         if mode == "quit":
             menu.close()
             if self._window is not None:
@@ -759,10 +821,16 @@ class Game:
                 self.ui_manager.settings.hide()
             self._return_to_title()
             return
-        if mode == "save":
+        if mode in ("save", "quick_save"):
+            quick = mode == "quick_save"
+            if quick:
+                menu.close()
             exe = self.script_executor
             if exe.checkpoint is None:
-                menu.show(mode, menu.page, "请在对白或选项处保存")
+                if quick:
+                    self.notify("请在对白或选项处保存")
+                else:
+                    menu.show(mode, menu.page, "请在对白或选项处保存")
                 return
             preview = getattr(exe.current_command, "text", "分支选择")
             history = self.ui_manager.dialog.get_history()
@@ -774,6 +842,9 @@ class Game:
                             dialogue_history=history,
                             vars={k: v for k, v in self.variable_bank.items() if isinstance(v, int)},
                             extra_data={"preview": preview, "checkpoint": True})
+            if quick:
+                self.notify("已快速保存" if self.quick_saves.save(0, data) else "快速保存失败")
+                return
             ok = self.save_system.save(slot, data)
             menu.show(mode, menu.page, f"已保存至 {slot or 100:02d} 号位置" if ok else "保存失败")
             return
@@ -861,6 +932,8 @@ class Game:
         if self.resource_manager is not None:
             self.resource_manager.shutdown()
         self.story_menu.close()
+        self._notice.delete()
+        self._notice_bg.delete()
         self.back_button.delete()
         self.events.clear()
         logger.info("引擎已关闭")

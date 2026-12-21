@@ -357,19 +357,45 @@ class TestSettingsPanel(_UIBase):
                                   audio_manager=audio)
             panel.apply_preferences(Preferences(path))
             panel.show()
-            panel._sliders["speed"].set_value(110)
             panel._sliders["overlay"].set_value(0.25)
+            panel.select_page(2)
+            panel._sliders["speed"].set_value(110)
+            panel._sliders["delay"].set_value(2.5)
+            panel.select_page(3)
             panel._sliders["master"].set_value(0)
             panel.hide()
             panel.apply_preferences(Preferences(path))
             panel.show()
-            self.assertEqual(panel._sliders["speed"].current, 110)
+            self.assertEqual(panel.page, 3)
+            self.assertEqual(panel._sliders["master"].current, 0)
+            panel.select_page(0)
             self.assertEqual(panel._sliders["overlay"].current, 0.25)
+            panel.select_page(2)
+            self.assertEqual(panel._sliders["speed"].current, 110)
+            self.assertEqual(panel._sliders["delay"].current, 2.5)
             audio.set_volume.assert_any_call("master", 0.0)
             path.write_text('{"speed":-3,"bgm":true}', encoding="utf-8")
             prefs = Preferences(path)
             self.assertEqual(prefs.values["speed"], 60)
             self.assertEqual(prefs.values["bgm"], 1)
+
+    def test_tab_switches_and_help(self) -> None:
+        panel = SettingsPanel(self._mock_batch, self._mock_group, 1280, 720)
+        panel.show()
+        self.assertEqual(len(panel.PAGES), 6)
+        panel.handle_click(1170, 600)
+        self.assertEqual(panel.page, 5)
+        panel.motion(390, 400)
+        self.assertIn("Shift + F2", panel._help.text)
+        panel.handle_click(470, 600)
+        self.assertEqual(set(panel._sliders), {"skip_rate"})
+        self.assertIsNone(panel._keyboard)
+        panel.handle_click(990, 600)
+        panel.handle_click(320, 393)
+        self.assertFalse(panel.preferences.confirm["save"])
+        panel.reset_defaults()
+        self.assertTrue(panel.preferences.confirm["save"])
+        panel.hide()
 
     def test_settings_click_outside(self) -> None:
         panel = SettingsPanel(
@@ -389,6 +415,7 @@ class TestSettingsPanel(_UIBase):
         )
         panel.show()
 
+        panel.select_page(3)
         # 先模拟点击滑块手柄开始拖动
         bgm_slider = panel._sliders["bgm"]
         hx = bgm_slider.handle.x + bgm_slider.handle.width / 2
