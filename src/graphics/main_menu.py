@@ -33,6 +33,7 @@ _MENU_ITEMS: list[tuple[str, str]] = [
     ("退出游戏", "quit"),
 ]
 
+_HOVER_SHIFT = 15
 _EN = ("START", "LOAD", "GALLERY", "MUSIC", "CHARACTER", "CONFIG", "EXIT")
 _ICONS = ("\ue768", "\ue8e5", "\ueb9f", "\ue8d6", "\ue77b", "\ue713", "\ue7e8")
 
@@ -99,8 +100,6 @@ class MainMenu:
     def show(self) -> None:
         """显示主菜单。"""
         self._visible = True
-        self._selected_index = -1
-        self._hover_index = -1
         self._build_ui()
 
     def hide(self) -> None:
@@ -117,14 +116,15 @@ class MainMenu:
                 self._version_label.text = "Visual Novel Engine   /   v2.5"
         self._clock += dt
         t = self._clock
-        focus = max(self._hover_index, self._selected_index, 0)
+        focus = self._selected_index
         for i, btn in enumerate(self._buttons):
-            amount = approach(btn["hover"], focus == i, dt)
+            # 快速扫过多行时，上一项比新一项更快褪色。
+            amount = approach(btn["hover"], focus == i, dt if focus == i else 2 * dt)
             appear = enter((t - i * 0.045) / 0.38)
             if amount == btn["hover"] and t - dt > 0.7:
                 continue
             btn["hover"] = amount
-            x = round(self._width * 0.079 + 15 * amount - 44 * (1 - appear))
+            x = round(self._width * 0.079 + _HOVER_SHIFT * amount - 44 * (1 - appear))
             rect = btn["rect"]
             rect.x = btn["shadow"].x = x
             rect.color = tint(WHITE, PINK, amount)
@@ -162,40 +162,35 @@ class MainMenu:
 
     # ── 输入 ──────────────────────────────────────────────
 
-    def handle_click(self, x: float, y: float) -> None:
-        """鼠标点击 —— 命中按钮则发出 menu_select。"""
+    def _hit_test(self, x: float, y: float) -> int:
+        """按固定槽位判定，覆盖按钮从静止到高亮的整个水平范围。"""
+        left = round(self._width * .079)
         for i, btn in enumerate(self._buttons):
-            rect = btn.get("rect")
-            if rect is None:
-                continue
-            if rect.x <= x <= rect.x + rect.width and rect.y <= y <= rect.y + rect.height:
-                self._select(i)
-                return
+            rect = btn["rect"]
+            if left <= x <= left + rect.width + _HOVER_SHIFT and rect.y <= y <= rect.y + rect.height:
+                return i
+        return -1
+
+    def handle_click(self, x: float, y: float) -> None:
+        """空隙不触发选择，即使上一项仍有焦点。"""
+        self._select(self._hit_test(x, y))
 
     def handle_mouse_motion(self, x: float, y: float) -> None:
-        """鼠标移动 —— 更新悬停索引。"""
-        self._hover_index = -1
-        self._selected_index = -1
-        for i, btn in enumerate(self._buttons):
-            rect = btn.get("rect")
-            if rect is None:
-                continue
-            if rect.x <= x <= rect.x + rect.width and rect.y <= y <= rect.y + rect.height:
-                self._hover_index = i
-                return
+        """只在进入新按钮时切换焦点，穿过间隙时保持上一项。"""
+        self._hover_index = self._hit_test(x, y)
+        if self._hover_index >= 0:
+            self._selected_index = self._hover_index
 
     def handle_key(self, symbol: int) -> None:
-        """键盘上下导航。"""
+        """键盘从当前高亮项继续导航。"""
         import pyglet.window
         k = pyglet.window.key
         if symbol in (k.UP, k.DOWN):
             self._hover_index = -1
-        if symbol == k.UP:
-            self._selected_index = max(0, self._selected_index - 1)
-        elif symbol == k.DOWN:
-            self._selected_index = min(len(_MENU_ITEMS) - 1, self._selected_index + 1)
+            step = -1 if symbol == k.UP else 1
+            self._selected_index = max(0, min(len(_MENU_ITEMS) - 1, self._selected_index + step))
         elif symbol in (k.ENTER, k.SPACE):
-            self._select(max(0, self._hover_index, self._selected_index))
+            self._select(self._selected_index)
 
     # ── 内部 ──────────────────────────────────────────────
 
@@ -210,6 +205,7 @@ class MainMenu:
     def _build_ui(self) -> None:
         """构建标题文字 + 按钮。"""
         self._delete_ui()
+        self._selected_index = 0
 
         self._clock = 0.0
         w, h = self._width, self._height

@@ -94,6 +94,39 @@ class TestMainMenu(unittest.TestCase):
         menu.handle_mouse_motion(9999, 9999)
         self.assertEqual(menu._hover_index, -1)
 
+    def test_pointer_crossing_gaps_does_not_flash_start(self) -> None:
+        bus = MagicMock()
+        menu = MainMenu(MagicMock(), MagicMock(), 1280, 720, event_bus=bus)
+        menu.show()
+        menu.update(1)
+        for i in (4, 5, 6, 5, 4):
+            r = menu._buttons[i]["rect"]
+            menu.handle_mouse_motion(260, r.y + 20)
+            menu.update(.5)
+            menu.handle_mouse_motion(260, r.y + r.height + 4)
+            menu.handle_click(260, r.y + r.height + 4)
+            menu.update(.1)
+            self.assertEqual(menu._buttons[0]["hover"], 0)
+            self.assertEqual(menu._buttons[i]["hover"], 1)
+        bus.emit.assert_not_called()
+        menu.handle_key(0xFF54)
+        self.assertEqual(menu._selected_index, 5)
+
+    def test_hover_motion_does_not_move_hit_area(self) -> None:
+        bus = MagicMock()
+        menu = MainMenu(MagicMock(), MagicMock(), 1280, 720, event_bus=bus)
+        menu.show()
+        menu.update(1)
+        rect = menu._buttons[5]["rect"]
+        x = rect.x + 2
+        for frame in range(40):
+            menu.handle_mouse_motion(x, rect.y + 20 + frame % 2)
+            menu.update(1 / 60)
+            self.assertEqual(menu._hover_index, 5)
+        self.assertGreater(rect.x, x)
+        menu.handle_click(x, rect.y + 20)
+        bus.emit.assert_called_once_with("menu_select", tag="settings", index=5)
+
     def test_key_navigation(self) -> None:
         menu = self._make_menu()
         menu.show()
