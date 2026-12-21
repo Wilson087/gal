@@ -162,12 +162,22 @@ class MainMenu:
 
     # ── 输入 ──────────────────────────────────────────────
 
-    def _hit_test(self, x: float, y: float) -> int:
-        """按固定槽位判定，覆盖按钮从静止到高亮的整个水平范围。"""
+    def _inside_menu(self, x: float, y: float) -> bool:
+        """固定区域包含按钮水平动画范围和行间隙。"""
+        if not self._buttons:
+            return False
+        top = self._buttons[0]["rect"]
+        bottom = self._buttons[-1]["rect"]
         left = round(self._width * .079)
+        return (left <= x <= left + top.width + _HOVER_SHIFT
+                and bottom.y <= y <= top.y + top.height)
+
+    def _hit_test(self, x: float, y: float) -> int:
+        if not self._inside_menu(x, y):
+            return -1
         for i, btn in enumerate(self._buttons):
             rect = btn["rect"]
-            if left <= x <= left + rect.width + _HOVER_SHIFT and rect.y <= y <= rect.y + rect.height:
+            if rect.y <= y <= rect.y + rect.height:
                 return i
         return -1
 
@@ -176,10 +186,12 @@ class MainMenu:
         self._select(self._hit_test(x, y))
 
     def handle_mouse_motion(self, x: float, y: float) -> None:
-        """只在进入新按钮时切换焦点，穿过间隙时保持上一项。"""
+        """穿过行间隙时保持焦点，离开整个菜单时取消高亮。"""
         self._hover_index = self._hit_test(x, y)
         if self._hover_index >= 0:
             self._selected_index = self._hover_index
+        elif not self._inside_menu(x, y):
+            self._selected_index = -1
 
     def handle_key(self, symbol: int) -> None:
         """键盘从当前高亮项继续导航。"""
@@ -205,7 +217,6 @@ class MainMenu:
     def _build_ui(self) -> None:
         """构建标题文字 + 按钮。"""
         self._delete_ui()
-        self._selected_index = 0
 
         self._clock = 0.0
         w, h = self._width, self._height
@@ -274,7 +285,7 @@ class MainMenu:
                 weight="bold", anchor_x="right", anchor_y="center", y=y + 23,
                 batch=batch, group=layers[4])
             self._buttons.append(dict(rect=rect, shadow=shadow, label=label, accent=icon,
-                                      english=english, tag=tag, hover=float(i == 0)))
+                                      english=english, tag=tag, hover=0.0))
         self._version_label = make_label(
             "Visual Novel Engine   /   v2.5", font_name="Segoe UI", font_size=10,
             x=cx, y=31, color=(*INK, 255), anchor_x="center", batch=batch, group=layers[4])

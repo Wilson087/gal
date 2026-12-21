@@ -64,6 +64,28 @@ class TestMainMenu(unittest.TestCase):
         menu.hide()
         self.assertFalse(menu._visible)
 
+    def test_no_default_focus_on_open_leave_or_return(self) -> None:
+        bus = MagicMock()
+        menu = MainMenu(MagicMock(), MagicMock(), 1280, 720, event_bus=bus)
+        for _ in range(2):
+            menu.show()
+            menu.update(1)
+            self.assertEqual(menu._selected_index, -1)
+            self.assertTrue(all(btn["hover"] == 0 for btn in menu._buttons))
+            menu.handle_key(0xFF0D)
+            menu.handle_key(0x20)
+            bus.emit.assert_not_called()
+            menu.handle_mouse_motion(200, 465)
+            menu.update(.5)
+            self.assertEqual(menu._buttons[0]["hover"], 1)
+            menu.handle_mouse_motion(700, 465)
+            menu.update(.5)
+            self.assertEqual(menu._selected_index, -1)
+            self.assertEqual(menu._buttons[0]["hover"], 0)
+            menu.handle_key(0xFF54)
+            self.assertEqual(menu._selected_index, 0)
+            menu.hide()
+
     def test_click_selects(self) -> None:
         bus = MagicMock()
         batch = MagicMock()
