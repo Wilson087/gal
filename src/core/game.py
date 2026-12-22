@@ -149,7 +149,7 @@ class Game:
         logger.info("Layer 3: SaveSystem 已初始化")
 
         # ── Layer 4: 脚本执行器 ──────────────────────────
-        self.script_executor: ScriptExecutor = ScriptExecutor(self)
+        self.script_executor: ScriptExecutor = ScriptExecutor(self, resources=self.resource_manager)
         self.register("script_executor", self.script_executor)
         logger.info("Layer 4: ScriptExecutor 已初始化")
 
@@ -664,7 +664,7 @@ class Game:
         self._track = self._scene_id = ""
         self._poses.clear()
         try:
-            script_path = str(Path(self.config.script_root) / self.config.opening_script)
+            script_path = self.config.opening_script
             self.script_executor.load(script_path)
             self.script_executor.start()
             self.state = GameState.NOVEL
@@ -750,7 +750,7 @@ class Game:
         if self.script_executor is None:
             logger.error("标题画面启动失败: script_executor 未初始化")
             return
-        script_path = f"{self.config.script_root}/title.ws"
+        script_path = "title.ws"
         try:
             self.script_executor.load(script_path)
             self.script_executor.start()
@@ -836,7 +836,7 @@ class Game:
             history = self.ui_manager.dialog.get_history()
             if exe.waiting_choice:
                 history = self.ui_manager.dialog.history_with_current()
-            data = SaveData(script_file=Path(exe.filepath).name, line_index=exe.checkpoint,
+            data = SaveData(script_file=exe.filepath, line_index=exe.checkpoint,
                             flags=exe.flags.copy(), background_id=self._scene_id,
                             characters_on_screen=list(self._poses.values()), bgm_file=self._track,
                             dialogue_history=history,
@@ -857,10 +857,9 @@ class Game:
     def _apply_save_data(self, data: SaveData) -> bool:
         from script.executor import ScriptExecutor
         from script.commands import ChoiceCommand
-        path = Path(self.config.script_root) / Path(data.script_file).name
-        candidate = ScriptExecutor(self)
+        candidate = ScriptExecutor(self, resources=self.resource_manager)
         try:
-            candidate.load(str(path))
+            candidate.load(data.script_file)
             if data.extra_data.get("checkpoint"):
                 candidate.resume_at(data.line_index, data.flags)
                 text = getattr(candidate.current_command, "text", "分支选择")

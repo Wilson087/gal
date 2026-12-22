@@ -7,9 +7,7 @@
 
 from __future__ import annotations
 
-import json
 import logging
-from pathlib import Path
 from typing import Any
 
 import pyglet.graphics
@@ -108,10 +106,10 @@ class CGGallery:
     def load_config(self) -> None:
         """从 JSON 加载 CG 列表。"""
         try:
-            data = json.loads(Path(self._config_path).read_text("utf-8"))
+            data = self._rm.read_json(self._config_path)
             self._cg_list = data.get("cgs", [])
             logger.info("CG 画廊配置已加载: %d 张", len(self._cg_list))
-        except (FileNotFoundError, json.JSONDecodeError, OSError) as e:
+        except (ValueError, OSError) as e:
             logger.warning("CG 画廊配置加载失败: %s", e)
             self._cg_list = []
 
@@ -549,10 +547,10 @@ class MusicRoom:
     def load_config(self) -> None:
         """从 JSON 加载曲目列表。"""
         try:
-            data = json.loads(Path(self._config_path).read_text("utf-8"))
+            data = self._rm.read_json(self._config_path)
             self._tracks = data.get("tracks", [])
             logger.info("音乐欣赏配置已加载: %d 首", len(self._tracks))
-        except (FileNotFoundError, json.JSONDecodeError, OSError) as e:
+        except (ValueError, OSError) as e:
             logger.warning("音乐欣赏配置加载失败: %s", e)
             self._tracks = []
 
@@ -824,7 +822,7 @@ class CharacterViewer:
         """加载角色差分配置。"""
         self.portraits.clear()
         try:
-            data = json.loads(Path(self._config_path).read_text("utf-8"))
+            data = self._rm.read_json(self._config_path)
             self._characters = data.get("characters", {})
             for character in self._characters.values():
                 poses = character.get("portraits", {})
@@ -835,7 +833,7 @@ class CharacterViewer:
                     self.portraits[name, pose] = path
                 character["parts"] = {"表情": list(poses.values()), **character.get("parts", {})}
             logger.info("立绘鉴赏配置已加载: %d 个角色", len(self._characters))
-        except (FileNotFoundError, json.JSONDecodeError, OSError) as e:
+        except (ValueError, OSError) as e:
             logger.warning("立绘鉴赏配置加载失败: %s", e)
             self._characters = {}
 

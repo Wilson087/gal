@@ -206,22 +206,30 @@ Layer 10: layers / ui_manager        — 6 层渲染 + 对话框/选项/回看/�
 
 依赖 CPython 3.13+ 内部机制（行表 / 异常表编码）。
 
-### ResourceManager — 惰性加载 + LRU 缓存 + 后台预加载
+### ResourceManager — 游戏资源统一入口
+
+游戏启动、新游戏、读档和鉴赏使用同一个资源根目录。替换整套散装素材时只需设置 `AppConfig(resource_root="D:/Games/Spring/resources")`。默认目录下包含 `images/`、`bgm/`、`se/`、`scripts/` 和 `data/` 等。继续兼容配置中的旧式 `resources/data/...`、`resources/scripts` 写法。
+
+- 三份 JSON 清单通过 `read_json()` 读取。剧本通过 `open_text()` 逐段读取，同时保留文件名供调试定位。
+- `script_root` 默认是 `scripts`，`opening_script` 和存档里的剧本名相对该目录，例如 `routes/sora.ws`。独立调用 `parse(filepath)` 仍可传入本地文件路径。
+- 存档、偏好、解锁记录和日志仍写在各自的可写目录。字体仍按系统字体名称加载。当前版本只支持普通资源目录。
 
 ```python
 from systems.resource import ResourceManager
 
 rm = ResourceManager(data_root="resources", max_images=32, max_audio=16)
-img = rm.get_image("images/bg/classroom.png")
-bgm = rm.get_audio("bgm/title.ogg")
-rm.preload_image("images/chara/alice.png")  # 后台预加载
+img = rm.get_image("images/放送室.png")
+bgm = rm.open_music("bgm/潮汐表.mp3")
+config = rm.read_json("data/characters.json")
+script = rm.read_text("scripts/common.ws")
+rm.preload_image("images/穹-春信.png")  # 后台预加载
 rm.clear_scene(keep_audio=True)             # 场景切换
 rm.shutdown()
 ```
 
 - **LRU 缓存**：图像 / 音频独立 `OrderedDict`，容量可配。
 - **后台预加载**：daemon 线程 + `queue.Queue`，PIL 解码在后台（不碰 OpenGL）。
-- **路径安全**：`..` 穿越检测（`os.sep` 精确前缀匹配）。
+- **路径安全**：`..` 穿越检测，解析后校验实际目标位于资源目录内。
 - **场景版本号**：`clear_scene` 自动丢弃旧场景预加载任务。
 - **PIL 可选**：未安装时跳过预加载，降级为同步 `pyglet.image.load()`。
 
@@ -341,8 +349,8 @@ config = AppConfig(
     debug=True,
     log_level=logging.DEBUG,
     log_file="logs/engine.log",
-    gallery_data="resources/data/gallery.json",
-    character_data="resources/data/characters.json",
+    gallery_data="data/gallery.json",
+    character_data="data/characters.json",
 )
 ```
 

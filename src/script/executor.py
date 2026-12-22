@@ -7,9 +7,11 @@ Script Executor — 生成器驱动的脚本执行器
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any, Generator
 
 from config import MAX_SCRIPT_ADVANCE
+from systems.files import ResourceFiles
 from .commands import (
     ChoiceCommand,
     Command,
@@ -29,7 +31,8 @@ class ScriptExecutor:
     通过 `update()` 驱动，支持跳转、条件分支、选项等待。
     """
 
-    def __init__(self, game: Any) -> None:
+    def __init__(self, game: Any, *, resources: ResourceFiles | None = None) -> None:
+        self._resources = resources
         self._game: Any = game
         self._commands: list[Command] = []
         self.filepath = ""
@@ -51,7 +54,7 @@ class ScriptExecutor:
         """解析脚本文件并建立标签映射。
 
         Args:
-            filepath: .ws 文件路径。
+            filepath: 运行时相对 script_root 的路径，独立执行时为磁盘路径。
 
         Raises:
             FileNotFoundError: 文件不存在。
@@ -59,8 +62,15 @@ class ScriptExecutor:
         if self.running:
             logger.warning("加载新脚本时将中止正在执行的脚本: %s", filepath)
         # 发布模式只运行剧本指令，调试字节码由 AppConfig.debug 显式开启。
-        self._commands, self._debugger = parse(filepath, debug=self._game.config.debug is True)
-        self.filepath = filepath
+        script = Path(filepath)
+        if self._resources is not None:
+            if script.anchor or ".." in script.parts:
+                raise ValueError(f"剧本路径必须在剧本目录内: {filepath}")
+            script = Path(self._resources.config_path(self._game.config.script_root)) / script
+        self._commands, self._debugger = parse(
+            script.as_posix(), debug=self._game.config.debug is True, resources=self._resources,
+        )
+        self.filepath = Path(filepath).as_posix()
         self._waiting_choice = False
         self._labels.clear()
         self._pc = 0

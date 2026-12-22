@@ -23,12 +23,12 @@ MAX_SCRIPT_ADVANCE: int = 1000
 MAX_SAVE_SLOTS: int = 100
 
 # 鉴赏模式
-GALLERY_DATA: str = "resources/data/gallery.json"
-MUSIC_DATA: str = "resources/data/music.json"
-CHARACTER_DATA: str = "resources/data/characters.json"
+GALLERY_DATA: str = "data/gallery.json"
+MUSIC_DATA: str = "data/music.json"
+CHARACTER_DATA: str = "data/characters.json"
 
 # 脚本
-SCRIPT_ROOT: str = "resources/scripts"
+SCRIPT_ROOT: str = "scripts"
 
 
 # ── 应用配置 ──────────────────────────────────────────────

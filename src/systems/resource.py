@@ -1,7 +1,7 @@
 """
 Resource Manager — 惰性加载 + LRU 缓存 + 后台预加载
 =====================================================
-管理图像（pyglet.image.ImageData）和音频（pyglet.media.Source）。
+统一读取游戏资源，包括图像、音频、剧本及 JSON 配置。
 
 后台预加载机制：
     后台 daemon 线程使用 PIL 解码图像为原始像素 / 读取音频文件字节，
@@ -9,8 +9,7 @@ Resource Manager — 惰性加载 + LRU 缓存 + 后台预加载
     主线程 get_image/get_audio 时自动将中间对象转为 pyglet 对象。
 
 可选依赖：
-    PIL（Pillow）用于后台图像预加载解码。若未安装，preload_image 降级为
-    后台读文件字节 + 主线程 pyglet.image.load，功能正常但预加载效果减弱。
+    PIL（Pillow）用于后台图像解码。若未安装，图片在主线程按需加载。
     音频预加载仅需标准库，无额外依赖。
 
 用法::
@@ -19,7 +18,7 @@ Resource Manager — 惰性加载 + LRU 缓存 + 后台预加载
 
     rm = ResourceManager(data_root="resources", max_images=32, max_audio=16)
     img = rm.get_image("images/bg/classroom.png")
-    bgm = rm.get_audio("bgm/title.ogg")
+    bgm = rm.open_music("bgm/title.ogg")
     rm.clear_scene(keep_audio=True)
     rm.shutdown()
 """
@@ -28,15 +27,15 @@ from __future__ import annotations
 
 import gc
 import logging
-import os
 import queue
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from types import ModuleType
 from typing import Any, TYPE_CHECKING
+
+from .files import ResourceFiles
 
 # ── pyglet imports ────────────────────────────────────────
 
@@ -98,11 +97,12 @@ _AudioCacheValue = (
 _PreloadTask = tuple[int, str, str]
 
 
-class ResourceManager:
+class ResourceManager(ResourceFiles):
     """资源管理器 —— 惰性加载 + LRU 淘汰 + 后台预加载。
 
     特性：
-    - 图像和音频使用独立 LRU 缓存（OrderedDict）。
+    - 文本和 JSON 通过 ResourceFiles 按需读取，不缓存。
+    - 图像和短音频使用独立 LRU 缓存（OrderedDict）。
     - 后台 daemon 线程处理预加载任务，不阻塞主线程。
     - PIL 解码在后台完成，主线程仅做不动 OpenGL 的 ImageData 包装。
     - 路径穿越安全检查。
@@ -115,7 +115,7 @@ class ResourceManager:
         max_images: int = 32,
         max_audio: int = 16,
     ) -> None:
-        self._data_root: Path = Path(data_root).resolve()
+        super().__init__(data_root)
         self._max_images: int = max_images
         self._max_audio: int = max_audio
 
@@ -342,30 +342,6 @@ class ResourceManager:
             self._insert_audio_lru(key, src)
         return src
 
-    # ── 路径安全 ──────────────────────────────────────────
-
-    def _resolve_path(self, relative_path: str) -> Path:
-        """安全解析相对路径，禁止越出 DATA_ROOT。
-
-        Args:
-            relative_path: 相对于 DATA_ROOT 的文件路径。
-
-        Returns:
-            解析后的绝对路径。
-
-        Raises:
-            ValueError: 路径穿越 DATA_ROOT。
-            FileNotFoundError: 文件不存在。
-        """
-        resolved = (self._data_root / relative_path).resolve()
-        root_str = str(self._data_root)
-        resolved_str = str(resolved)
-        if resolved_str != root_str and not resolved_str.startswith(root_str + os.sep):
-            raise ValueError(f"路径穿越禁止: {relative_path} → {resolved}")
-        if not resolved.is_file():
-            raise FileNotFoundError(f"资源文件不存在: {resolved}")
-        return resolved
-
     # ── LRU 操作 ──────────────────────────────────────────
 
     def _insert_image_lru(
@@ -532,7 +508,6 @@ class ResourceManager:
 
     def _preload_audio_impl(self, path: str) -> None:
         """后台线程：读取音频文件字节（不涉及音频解码）。"""
-        full_path = self._resolve_path(path)
         key = _path_to_key(path)
 
         with self._lock:
@@ -540,8 +515,8 @@ class ResourceManager:
                 return
 
         pre = _PreloadedAudio(
-            data=full_path.read_bytes(),
-            extension=full_path.suffix.lstrip("."),
+            data=self.read_bytes(path),
+            extension=Path(path).suffix.lstrip("."),
         )
 
         with self._lock:

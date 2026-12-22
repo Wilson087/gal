@@ -13,9 +13,11 @@ from collections import deque
 from contextlib import suppress
 from functools import partial
 from operator import contains
+from pathlib import Path
 from collections.abc import Callable, Generator, Iterable, Iterator
 from typing import Any, NamedTuple, NoReturn, Optional, Self, Sequence, TextIO, overload, Protocol
 
+from systems.files import ResourceFiles
 from .commands import (
     BGMCommand,
     ChoiceCommand,
@@ -44,20 +46,17 @@ class _Debugger(Protocol):
 
 
 
-def parse(filepath: str, *, debug: bool = True) -> tuple[list[Command], _Debugger]:
-    """解析 .ws 脚本文件，返回命令列表。
-
-    Args:
-        filepath: .ws 文件路径。
-
-    Returns:
-        解析后的命令列表。
-
-    Raises:
-        FileNotFoundError: 文件不存在。
-    """
+def parse(filepath: str, *, debug: bool = True,
+          resources: ResourceFiles | None = None) -> tuple[list[Command], _Debugger]:
+    """游戏中使用资源相对路径。独立解析工具仍可传入普通文件路径。"""
+    if resources is None:
+        file = Path(filepath)
+        resources = ResourceFiles(file.parent)
+        resource_path = file.name
+    else:
+        resource_path = filepath
     try:
-        with open(filepath, "r", encoding="utf-8") as f:
+        with resources.open_text(resource_path) as f:
             p = Parser(f)
             cmds = [*p.parse()]
             if not debug:

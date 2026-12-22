@@ -108,7 +108,9 @@ class _UIBase(unittest.TestCase):
 class TestPortraitViewer(_UIBase):
     def test_switch_preserves_sprite_while_rebuilding_controls(self) -> None:
         from src.graphics.gallery import CharacterViewer
+        from systems.files import ResourceFiles
         resources = MagicMock()
+        resources.read_json.side_effect = ResourceFiles("resources").read_json
         resources.get_image.return_value = MagicMock(width=1024, height=1536)
         viewer = CharacterViewer(self._mock_batch, self._mock_group, 1280, 720,
                                  resources, "resources/data/characters.json")
