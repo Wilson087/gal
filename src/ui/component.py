@@ -1,0 +1,150 @@
+"""标准组件、项目自定义组件共用的生命周期与事件。"""
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+
+from .layout import Absolute, Box, Layout, Rect
+from .render import Fill, Picture, Primitive, Text, color
+
+
+@dataclass(frozen=True, slots=True)
+class UIEvent:
+    kind: str
+    target: Component
+    x: float | None = None
+    y: float | None = None
+
+
+class Component:
+    focusable = False
+
+    def __init__(self) -> None:
+        self.id = ""
+        self.parent: Container | None = None
+        self.box = Box()
+        self.bounds = Rect(0, 0, 0, 0)
+        self.visible = True
+        self.enabled = True
+        self.focused = False
+        self.dirty = True
+        self.bindings: dict[str, str] = {}
+        self.events: dict[str, Callable[[UIEvent], None]] = {}
+
+    @classmethod
+    def from_dict(cls, props: Mapping[str, object]) -> Component:
+        return cls(**props)
+
+    def on_mount(self) -> None:
+        pass
+
+    def on_unmount(self) -> None:
+        pass
+
+    def on_binding(self, prop: str, value: object) -> None:
+        """可选的运行时属性更新，构造时已将初值传入 from_dict。"""
+
+    def on_layout(self) -> None:
+        pass
+
+    def update(self, dt: float) -> None:
+        pass
+
+    def draw(self) -> Iterable[Primitive]:
+        return ()
+
+    def hit_test(self, x: float, y: float) -> bool:
+        return self.bounds.contains(x, y)
+
+    def handle_event(self, event: UIEvent) -> bool:
+        handler = self.events.get(event.kind)
+        if handler is None:
+            return False
+        handler(event)
+        return True
+
+
+class Container(Component):
+    def __init__(self, *, layout: Layout | None = None, keep_focus: bool = False) -> None:
+        super().__init__()
+        self.layout = layout or Absolute()
+        self.keep_focus = keep_focus
+        self.children: list[Component] = []
+
+    def add(self, child: Component) -> None:
+        parent: Component | None = self
+        while parent is not None:
+            if parent is child:
+                raise ValueError("不能循环嵌套组件")
+            parent = parent.parent
+        if child.parent is not None:
+            raise ValueError("组件已有父容器")
+        child.parent = self
+        self.children.append(child)
+
+
+class Panel(Container):
+    def __init__(self, background: str = "#FFFFFF", radius: float = 0):
+        super().__init__()
+        self.background = color(background)
+        self.radius = radius
+
+    def draw(self) -> Iterable[Primitive]:
+        yield Fill(self.bounds, self.background, self.radius)
+
+
+class Label(Component):
+    def __init__(self, text: str, foreground: str = "#314667", size: float = 15,
+                 font: str = "Microsoft YaHei", bold: bool = False):
+        super().__init__()
+        if not isinstance(text, str):
+            raise ValueError("text 必须为字符串")
+        self.text, self.foreground = text, color(foreground)
+        self.size, self.font, self.bold = size, font, bold
+
+    def on_binding(self, prop: str, value: object) -> None:
+        if prop == "text" and isinstance(value, str):
+            self.set_text(value)
+
+    def set_text(self, value: str) -> None:
+        self.text = value
+        self.dirty = True
+
+    def draw(self) -> Iterable[Primitive]:
+        b = self.bounds
+        yield Text(self.text, b.x+b.width/2, b.y+b.height/2, self.foreground,
+                   self.size, self.font, bold=self.bold)
+
+
+class Image(Component):
+    def __init__(self, src: str | list[str] | tuple[str, ...], fit: str = "cover"):
+        super().__init__()
+        if fit not in ("cover", "contain"):
+            raise ValueError("fit 只支持 cover 或 contain")
+        self.paths = (src,) if isinstance(src, str) else tuple(src)
+        if not all(isinstance(p, str) for p in self.paths):
+            raise ValueError("src 应为文件名或候选文件名列表")
+        self.fit = fit
+
+    def draw(self) -> Iterable[Primitive]:
+        yield Picture(self.bounds, self.paths, self.fit)
+
+
+class Button(Container):
+    focusable = True
+
+    def __init__(self, text: str = "", background: str = "#FFFFFF", foreground: str = "#314667",
+                 highlight: str = "#E45285", radius: float = 0, size: float = 15):
+        super().__init__()
+        if not isinstance(text, str):
+            raise ValueError("text 必须为字符串")
+        self.text, self.size, self.radius = text, size, radius
+        self.background, self.foreground, self.highlight = map(color, (background, foreground, highlight))
+
+    def draw(self) -> Iterable[Primitive]:
+        b = self.bounds
+        yield Fill(b, self.highlight if self.focused else self.background, self.radius,
+                   255 if self.enabled else 125)
+        if self.text:
+            yield Text(self.text, b.x+b.width/2, b.y+b.height/2,
+                       (255, 255, 255) if self.focused else self.foreground, self.size)

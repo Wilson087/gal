@@ -1,0 +1,117 @@
+"""将 UI 的左上角逻辑坐标转换为 pyglet 坐标，复用稳定的 Batch 对象。"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pyglet.shapes as shapes
+import pyglet.sprite
+from pyglet.graphics import Batch, Group
+from pyglet.text import Label
+
+from ui import Ellipse, Fill, Picture, Primitive, Text
+from .typography import label
+
+if TYPE_CHECKING:
+    from systems.resource import ResourceManager
+
+type Drawable = shapes.ShapeBase | Label | pyglet.sprite.Sprite
+
+
+class PygletRenderer:
+    def __init__(self, batch: Batch, group: Group, height: int, resources: ResourceManager | None):
+        self.batch, self.group, self.height = batch, group, height
+        self.resources = resources
+        self._cache: dict[int, list[tuple[Primitive, Drawable | None]]] = {}
+
+    def clear(self) -> None:
+        for entries in self._cache.values():
+            for _, obj in entries:
+                if obj is not None:
+                    obj.delete()
+        self._cache.clear()
+
+    def sync(self, order: int, primitives: tuple[Primitive, ...]) -> None:
+        entries = self._cache.setdefault(order, [])
+        while len(entries) > len(primitives):
+            _, obj = entries.pop()
+            if obj is not None:
+                obj.delete()
+        for i, desc in enumerate(primitives):
+            if i < len(entries):
+                old, obj = entries[i]
+                if desc == old:
+                    continue
+                if obj is not None:
+                    if self._update(obj, old, desc):
+                        entries[i] = (desc, obj)
+                        continue
+                    obj.delete()
+            group = Group(order=i, parent=Group(order=order, parent=self.group))
+            entry = (desc, self._create(group, desc))
+            if i < len(entries):
+                entries[i] = entry
+            else:
+                entries.append(entry)
+
+    def _create(self, group: Group, desc: Primitive) -> Drawable | None:
+        if isinstance(desc, Text):
+            return label(desc.text, x=desc.x, y=self.height-desc.y,
+                         font_name=desc.font, font_size=desc.size,
+                         weight="bold" if desc.bold else "normal",
+                         anchor_x=desc.align, anchor_y="center", color=(*desc.color, desc.opacity),
+                         batch=self.batch, group=group)
+        if isinstance(desc, Ellipse):
+            shape = shapes.Ellipse(desc.x, self.height-desc.y, desc.rx, desc.ry,
+                                   color=(*desc.color, desc.opacity), batch=self.batch, group=group)
+            shape.rotation = desc.rotation
+            return shape
+        b = desc.rect
+        y = self.height-b.y-b.height
+        if isinstance(desc, Fill):
+            rgba = (*desc.color, desc.opacity)
+            if desc.radius:
+                return shapes.RoundedRectangle(x=b.x, y=y, width=b.width, height=b.height,
+                                               radius=desc.radius, segments=12, color=rgba,
+                                               batch=self.batch, group=group)
+            return shapes.Rectangle(x=b.x, y=y, width=b.width, height=b.height,
+                                    color=rgba, batch=self.batch, group=group)
+        if self.resources:
+            for path in desc.paths:
+                image = self.resources.get_image(path)
+                if image is None:
+                    continue
+                scale = (max if desc.fit == "cover" else min)(b.width/image.width, b.height/image.height)
+                sprite = pyglet.sprite.Sprite(image, x=b.x+(b.width-image.width*scale)/2,
+                                              y=y+(b.height-image.height*scale)/2,
+                                              batch=self.batch, group=group)
+                sprite.scale = scale
+                return sprite
+        return None
+
+    def _update(self, obj: Drawable, old: Primitive, new: Primitive) -> bool:
+        if isinstance(old, Text) and isinstance(new, Text):
+            if (old.font, old.size, old.align, old.bold) != (new.font, new.size, new.align, new.bold):
+                return False
+            if old.text != new.text:
+                if not isinstance(obj, Label):
+                    return False
+                obj.text = new.text
+            x, y = new.x, self.height-new.y
+        elif isinstance(old, Fill) and isinstance(new, Fill):
+            if (old.rect.width, old.rect.height, old.radius) != (new.rect.width, new.rect.height, new.radius):
+                return False
+            x, y = new.rect.x, self.height-new.rect.y-new.rect.height
+        elif isinstance(old, Ellipse) and isinstance(new, Ellipse):
+            if (old.rx, old.ry) != (new.rx, new.ry):
+                return False
+            obj.rotation = new.rotation
+            x, y = new.x, self.height-new.y
+        else:
+            return False
+        if obj.x != x:
+            obj.x = x
+        if obj.y != y:
+            obj.y = y
+        if (old.color, old.opacity) != (new.color, new.opacity):
+            obj.color = (*new.color, new.opacity)
+        return True
