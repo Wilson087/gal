@@ -7,3 +7,5 @@ logs/
 saves/
 config.json
 test.*
+/build/
+*.wpk
