@@ -52,7 +52,21 @@ class Picture:
     fit: str = "cover"
 
 
-type Primitive = Fill | Text | Ellipse | Picture
+@dataclass(frozen=True, slots=True)
+class Line:
+    start: tuple[float, float]
+    end: tuple[float, float]
+    color: RGB
+    thickness: float = 1
+
+
+@dataclass(frozen=True, slots=True)
+class Polygon:
+    points: tuple[tuple[float, float], ...]
+    color: RGB
+
+
+type Primitive = Fill | Text | Ellipse | Picture | Line | Polygon
 
 
 class Renderer(Protocol):
@@ -67,7 +81,10 @@ class MemoryRenderer:
         self.frames: dict[int, tuple[Primitive, ...]] = {}
 
     def sync(self, order: int, primitives: tuple[Primitive, ...]) -> None:
-        self.frames[order] = primitives
+        if primitives:
+            self.frames[order] = primitives
+        else:
+            self.frames.pop(order, None)
 
     def clear(self) -> None:
         self.frames.clear()

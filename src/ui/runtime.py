@@ -3,11 +3,26 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from math import isfinite
+from pathlib import Path
+import runpy
 from typing import Protocol
 
 from .component import Button, Component, Container, Image, Label, Panel, UIEvent
+from .controls import Slider, Toggle
 from .layout import Absolute, Box, Grid, Horizontal, Layout, Rect, Stack, Vertical
 from .render import Renderer
+
+
+def load_extension(module: Path | None) -> Callable[[UIRuntime], None] | None:
+    """只执行可信项目指定的文件一次，返回按运行实例注册的入口。"""
+    if module is None:
+        return None
+    if not module.is_file():
+        raise FileNotFoundError(module)
+    register = runpy.run_path(str(module)).get("register")
+    if not callable(register):
+        raise ValueError(f"{module} 缺少 register(ui) 函数")
+    return register
 
 
 class Reader(Protocol):
@@ -41,7 +56,7 @@ class UIRuntime:
         self.components = Registry[type[Component]]()
         self.layouts = Registry[type[Layout]]()
         self.actions = Registry[Callable[[UIEvent], None]]()
-        for kind in (Container, Panel, Button, Label, Image):
+        for kind in (Container, Panel, Button, Label, Image, Slider, Toggle):
             self.components.register(kind.__name__, kind)
         for layout in (Absolute, Stack, Horizontal, Vertical, Grid):
             self.layouts.register(layout.__name__, layout)
@@ -49,6 +64,7 @@ class UIRuntime:
         self.by_id: dict[str, Component] = {}
         self.focus: Component | None = None
         self.hover: Component | None = None
+        self.capture: Component | None = None
         self._visible: list[tuple[int, Component]] = []
         self._targets: list[Component] = []
 
@@ -158,9 +174,16 @@ class UIRuntime:
 
     def relayout(self, bounds: Rect) -> None:
         """修改尺寸、可见性或启用状态后重新计算，布局策略只看可见子项。"""
+        self.cancel_drag()
+        if self.hover:
+            if self.focus is self.hover:
+                self._focus(None)
+            self.hover.handle_event(UIEvent("leave", self.hover))
+            self.hover = None
+        previous = {order for order, _ in self._visible}
+        order_for = {id(node): i for i, node in enumerate(self.nodes)}
         self._visible.clear()
         self._targets.clear()
-        self.renderer.clear()
 
         def arrange(item: Component, rect: Rect, enabled: bool) -> None:
             if not item.visible:
@@ -168,12 +191,15 @@ class UIRuntime:
             if min(rect.width, rect.height) < 0 or not all(
                     isfinite(v) for v in (rect.x, rect.y, rect.width, rect.height)):
                 raise ValueError(f"{item.id} 布局产生无效矩形 {rect}")
-            item.bounds = rect
-            item.on_layout()
+            order = order_for[id(item)]
+            if order not in previous or rect != item.bounds:
+                item.bounds = rect
+                item.on_layout()
             item.dirty = True
-            self._visible.append((len(self._visible), item))
+            self._visible.append((order, item))
+            previous.discard(order)
             enabled = enabled and item.enabled
-            if enabled and (item.focusable or "click" in item.events):
+            if enabled and (item.focusable or item.tracks_pointer or item.draggable or "click" in item.events):
                 self._targets.append(item)
             if isinstance(item, Container):
                 children = [c for c in item.children if c.visible]
@@ -183,6 +209,8 @@ class UIRuntime:
 
         if self.nodes:
             arrange(self.nodes[0], self.nodes[0].box.resolve(bounds), True)
+        for order in previous:
+            self.renderer.sync(order, ())
         if self.focus not in self._targets:
             self._focus(None)
         self.hover = None
@@ -202,6 +230,7 @@ class UIRuntime:
                 item.dirty = False
 
     def hide(self) -> None:
+        self.cancel_drag()
         self._focus(None)
         self.hover = None
         for item in reversed(self.nodes):
@@ -233,16 +262,39 @@ class UIRuntime:
             self.hover = target
             if target:
                 target.handle_event(UIEvent("enter", target, x, y))
+        if target and target.tracks_pointer:
+            target.handle_event(UIEvent("move", target, x, y))
         if not target and self.focus:
             parent = self.focus.parent
             if parent and parent.keep_focus and parent.bounds.contains(x, y):
                 return
-        self._focus(target)
+        self._focus(target if target and target.focusable else None)
+
+    def press(self, x: float, y: float) -> None:
+        """按下时捕获可拖动组件，普通按钮仍在按下时激活。"""
+        self.cancel_drag()
+        target = self._hit(x, y)
+        if target and target.draggable:
+            self.capture = target
+            target.handle_event(UIEvent("press", target, x, y))
+        else:
+            self.activate(x, y)
+
+    def drag(self, x: float, y: float) -> None:
+        target = self.capture
+        if target:
+            target.handle_event(UIEvent("drag", target, x, y))
+
+    def cancel_drag(self) -> None:
+        target, self.capture = self.capture, None
+        if target:
+            target.handle_event(UIEvent("release", target))
 
     def step(self, direction: int) -> None:
-        if self._targets:
-            current = self._targets.index(self.focus) if self.focus else -1
-            self._focus(self._targets[max(0, min(len(self._targets)-1, current + direction))])
+        targets = [item for item in self._targets if item.focusable]
+        if targets:
+            current = targets.index(self.focus) if self.focus in targets else -1
+            self._focus(targets[max(0, min(len(targets)-1, current + direction))])
 
     def activate(self, x: float | None = None, y: float | None = None) -> None:
         target = self._hit(x, y) if x is not None and y is not None else self.focus

@@ -133,3 +133,54 @@ def test_errors_identify_layout_and_child():
         assert not ui.nodes
         with pytest.raises(ValueError, match="click"):
             ui.build({"type":"Button", "events":{"click":"unregistered.click()"}})
+
+
+def test_slider_capture_binding_and_cancel():
+    from src.ui import Slider
+    ui = UIRuntime(MemoryRenderer())
+    changes = []
+    slider = ui.build({
+        "type": "Slider",
+        "props": {"label": "音量", "value": {"bind": "volume"}},
+        "events": {"change": lambda event: changes.append(event.value)},
+    }, volume=.5)
+    assert isinstance(slider, Slider)
+    ui.show(slider, FRAME)
+    ui.press(slider.knob_x, FRAME.height/2)
+    assert ui.capture is slider and slider.pressed
+    ui.drag(-20, 900)
+    ui.drag(2000, -6)
+    assert changes == [0, 1]
+    ui.set_value("volume", .25)
+    assert changes == [0, 1] and slider.current == .25
+    ui.relayout(FRAME)
+    ui.drag(2000, 1)
+    assert not slider.pressed and ui.capture is None and slider.current == .25
+    ui.press(slider.knob_x, FRAME.height/2)
+    ui.hide()
+    assert ui.capture is None and not slider.pressed
+
+
+def test_hidden_page_releases_commands_and_has_no_input():
+    from src.ui import Toggle
+    renderer = MemoryRenderer()
+    ui = UIRuntime(renderer)
+    root = Container()
+    switch = Toggle("覆盖提示", True)
+    root.add(switch)
+    changed = Mock()
+    switch.events["change"] = changed
+    ui.show(root, FRAME)
+    ui.press(500, 340)
+    assert not switch.value
+    changed.assert_called_once()
+    switch.visible = False
+    ui.relayout(FRAME)
+    ui.update(.1)
+    assert not renderer.frames
+    ui.press(100, 340)
+    assert not switch.value
+    switch.visible = True
+    ui.relayout(FRAME)
+    ui.update(0)
+    assert renderer.frames

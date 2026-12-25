@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from typing import Literal
 
 from .layout import Absolute, Box, Layout, Rect
 from .render import Fill, Picture, Primitive, Text, color
@@ -14,10 +15,13 @@ class UIEvent:
     target: Component
     x: float | None = None
     y: float | None = None
+    value: object = None
 
 
 class Component:
     focusable = False
+    draggable = False
+    tracks_pointer = False
 
     def __init__(self) -> None:
         self.id = ""
@@ -95,12 +99,16 @@ class Panel(Container):
 
 class Label(Component):
     def __init__(self, text: str, foreground: str = "#314667", size: float = 15,
-                 font: str = "Microsoft YaHei", bold: bool = False):
+                 font: str = "Microsoft YaHei", bold: bool = False,
+                 align: Literal["left", "center", "right"] = "center"):
         super().__init__()
         if not isinstance(text, str):
             raise ValueError("text 必须为字符串")
         self.text, self.foreground = text, color(foreground)
         self.size, self.font, self.bold = size, font, bold
+        if align not in ("left", "center", "right"):
+            raise ValueError("align 必须为 left、center 或 right")
+        self.align = align
 
     def on_binding(self, prop: str, value: object) -> None:
         if prop == "text" and isinstance(value, str):
@@ -112,8 +120,9 @@ class Label(Component):
 
     def draw(self) -> Iterable[Primitive]:
         b = self.bounds
-        yield Text(self.text, b.x+b.width/2, b.y+b.height/2, self.foreground,
-                   self.size, self.font, bold=self.bold)
+        x = b.x + {"left": 0, "center": .5, "right": 1}[self.align] * b.width
+        yield Text(self.text, x, b.y+b.height/2, self.foreground,
+                   self.size, self.font, align=self.align, bold=self.bold)
 
 
 class Image(Component):
@@ -134,12 +143,18 @@ class Button(Container):
     focusable = True
 
     def __init__(self, text: str = "", background: str = "#FFFFFF", foreground: str = "#314667",
-                 highlight: str = "#E45285", radius: float = 0, size: float = 15):
+                 highlight: str = "#E45285", radius: float = 0, size: float = 15, bold: bool = False):
         super().__init__()
         if not isinstance(text, str):
             raise ValueError("text 必须为字符串")
         self.text, self.size, self.radius = text, size, radius
+        self.bold = bold
         self.background, self.foreground, self.highlight = map(color, (background, foreground, highlight))
+
+    def on_binding(self, prop: str, value: object) -> None:
+        if prop == "text" and isinstance(value, str):
+            self.text = value
+            self.dirty = True
 
     def draw(self) -> Iterable[Primitive]:
         b = self.bounds
@@ -147,4 +162,4 @@ class Button(Container):
                    255 if self.enabled else 125)
         if self.text:
             yield Text(self.text, b.x+b.width/2, b.y+b.height/2,
-                       (255, 255, 255) if self.focused else self.foreground, self.size)
+                       (255, 255, 255) if self.focused else self.foreground, self.size, bold=self.bold)

@@ -8,7 +8,7 @@ import pyglet.sprite
 from pyglet.graphics import Batch, Group
 from pyglet.text import Label
 
-from ui import Ellipse, Fill, Picture, Primitive, Text
+from ui import Ellipse, Fill, Line, Picture, Polygon, Primitive, Text
 from .typography import label
 
 if TYPE_CHECKING:
@@ -36,6 +36,9 @@ class PygletRenderer:
             _, obj = entries.pop()
             if obj is not None:
                 obj.delete()
+        if not primitives:
+            self._cache.pop(order, None)
+            return
         for i, desc in enumerate(primitives):
             if i < len(entries):
                 old, obj = entries[i]
@@ -65,6 +68,14 @@ class PygletRenderer:
                                    color=(*desc.color, desc.opacity), batch=self.batch, group=group)
             shape.rotation = desc.rotation
             return shape
+        if isinstance(desc, Line):
+            x, y = desc.start
+            x2, y2 = desc.end
+            return shapes.Line(x, self.height-y, x2, self.height-y2, thickness=desc.thickness,
+                               color=desc.color, batch=self.batch, group=group)
+        if isinstance(desc, Polygon):
+            points = [(x, self.height-y) for x, y in desc.points]
+            return shapes.Polygon(*points, color=desc.color, batch=self.batch, group=group)
         b = desc.rect
         y = self.height-b.y-b.height
         if isinstance(desc, Fill):
@@ -89,6 +100,9 @@ class PygletRenderer:
         return None
 
     def _update(self, obj: Drawable, old: Primitive, new: Primitive) -> bool:
+        if isinstance(old, Polygon) and isinstance(new, Polygon) and old.points == new.points:
+            obj.color = new.color
+            return True
         if isinstance(old, Text) and isinstance(new, Text):
             if (old.font, old.size, old.align, old.bold) != (new.font, new.size, new.align, new.bold):
                 return False
@@ -98,8 +112,12 @@ class PygletRenderer:
                 obj.text = new.text
             x, y = new.x, self.height-new.y
         elif isinstance(old, Fill) and isinstance(new, Fill):
-            if (old.rect.width, old.rect.height, old.radius) != (new.rect.width, new.rect.height, new.radius):
+            if old.radius != new.radius:
                 return False
+            if (old.rect.width, old.rect.height) != (new.rect.width, new.rect.height):
+                if not isinstance(obj, shapes.Rectangle):
+                    return False
+                obj.width, obj.height = new.rect.width, new.rect.height
             x, y = new.rect.x, self.height-new.rect.y-new.rect.height
         elif isinstance(old, Ellipse) and isinstance(new, Ellipse):
             if (old.rx, old.ry) != (new.rx, new.ry):
