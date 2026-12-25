@@ -1,0 +1,15 @@
+# 项目路径以本文件所在目录为准，游戏资源放在 resources/ 下。
+[game]
+title = "春日来信"
+subtitle = "L E T T E R S    I N    B L O O M"
+entry = "common.ws"  # 相对 resources/scripts/
+backgrounds = ["images/bg/title.png", "images/spring-title.png", "images/学校-校门.png"]
+menu_sound = "click"  # 相对 resources/se/，留空可关闭
+preview_speaker = "穹"
+preview_text = "很久以前，有一座灯塔。每当有船经过，就把自己的影子借给它。"
+
+# 仅供开发工具使用。每个包可选取资源目录下的文件或子目录。
+[packages]
+game = ["data", "scripts/common.ws"]
+image = ["images"]
+audio = ["bgm", "se"]

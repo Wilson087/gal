@@ -8,6 +8,10 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from project import Project
 
 # ── 引擎常量 ──────────────────────────────────────────────
 
@@ -52,6 +56,20 @@ class AppConfig:
     music_data: str = MUSIC_DATA
     character_data: str = CHARACTER_DATA
     script_root: str = SCRIPT_ROOT
-    story_title: str = "春日来信"
-    story_subtitle: str = "L E T T E R S    I N    B L O O M"
+    story_title: str = DEFAULT_TITLE
+    story_subtitle: str = ""
     opening_script: str = "common.ws"
+    title_backgrounds: tuple[str, ...] = ("images/bg/title.png",)
+    menu_sound: str = ""
+    preview_speaker: str = "旁白"
+    preview_text: str = "在这里预览对白文字与背景的显示效果。"
+
+    @classmethod
+    def from_project(cls, project: "Project") -> "AppConfig":
+        return cls(
+            title=project.title, story_title=project.title, story_subtitle=project.subtitle,
+            resource_root=str(project.resources), save_path=str(project.root / "saves"),
+            opening_script=project.entry, title_backgrounds=project.backgrounds,
+            menu_sound=project.menu_sound, preview_speaker=project.preview_speaker,
+            preview_text=project.preview_text,
+        )

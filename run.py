@@ -1,7 +1,8 @@
 import sys
+from pathlib import Path
 
-sys.path.insert(0, "./src/")
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+    from main import main
 
-from src.main import main
-
-main()
+    main()

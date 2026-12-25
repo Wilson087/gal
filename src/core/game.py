@@ -182,6 +182,8 @@ class Game:
             window=window,
             font_name="Microsoft YaHei",
         )
+        self.ui_manager.settings.preview_speaker = self.config.preview_speaker
+        self.ui_manager.settings.preview_text = self.config.preview_text
         self.register("ui_manager", self.ui_manager)
         logger.info("Layer 10: LayerManager + UIManager 已初始化")
 
@@ -623,7 +625,8 @@ class Game:
         """主菜单选择回调（订阅 "menu_select"）—— 按 tag 执行状态转换。"""
         tag = kwargs.get("tag", "")
 
-        self._play_clip("se", "click")
+        if self.config.menu_sound:
+            self._play_clip("se", self.config.menu_sound)
         if tag == "new_game":
             self._start_new_game()
         elif tag == "load_game":
@@ -737,7 +740,7 @@ class Game:
         if self.main_menu is None or self.resource_manager is None or self.layers is None:
             return
         # 加载标题背景
-        for path in ("images/bg/title.png", "images/spring-title.png", "images/学校-校门.png"):
+        for path in self.config.title_backgrounds:
             img = self.resource_manager.get_image(path)
             if img is not None:
                 self.layers.set_background(img)

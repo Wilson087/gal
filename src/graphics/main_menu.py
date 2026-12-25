@@ -64,8 +64,8 @@ class MainMenu:
         resource_manager: Any = None,
         event_bus: EventBus | None = None,
         font_name: str | None = "Microsoft YaHei",
-        story_title: str = "春日来信",
-        subtitle: str = "L E T T E R S    I N    B L O O M",
+        story_title: str = "Visual Novel",
+        subtitle: str = "",
     ) -> None:
         self._batch = batch
         self._group = ui_group

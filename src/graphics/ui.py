@@ -890,6 +890,8 @@ class SettingsPanel(UIElement):
         self._fills: dict[str, pyglet.shapes.Rectangle] = {}
         self._age = 0.0
         self.preferences = Preferences()
+        self.preview_speaker = "旁白"
+        self.preview_text = "在这里预览对白文字与背景的显示效果。"
         self._sliders: dict[str, _Slider] = {}
         self._dragging_slider: str | None = None
 
@@ -1166,8 +1168,8 @@ class SettingsPanel(UIElement):
             block(170, 103, 940, 109, (100, 167, 170), 16)
             self._preview = block(192, 117, 896, 81, PAPER, 15, front)
             self._preview.opacity = round(255 * self.preferences.values["opacity"])
-            text("穹", 225, 158, 16, PINK, bold=True)
-            text("很久以前，有一座灯塔。每当有船经过，就把自己的影子借给它。", 290, 158, 15)
+            text(self.preview_speaker, 225, 158, 16, PINK, bold=True)
+            text(self.preview_text, 290, 158, 15)
 
     def _build_slider(
         self,

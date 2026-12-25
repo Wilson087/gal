@@ -7,7 +7,9 @@ GameWindow（pyglet.window.Window）启动游戏主循环，驱动 Game 中枢�
 
 from __future__ import annotations
 
+import argparse
 import logging
+from pathlib import Path
 import sys
 from typing import Optional
 
@@ -16,6 +18,7 @@ from pyglet.window import key
 from pyglet.window import mouse
 
 from config import AppConfig
+from project import Project
 from core.events import Event
 from core.game import Game
 from core.shortcuts import dispatch
@@ -191,7 +194,14 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
 
 def main() -> None:
     """V2.5 引擎主入口。"""
-    config = AppConfig()
+    parser = argparse.ArgumentParser(description="运行视觉小说项目")
+    parser.add_argument("--project", type=Path, default=Path(__file__).resolve().parents[1],
+                        help="项目目录或 game.toml 路径")
+    args = parser.parse_args()
+    try:
+        config = AppConfig.from_project(Project.load(args.project))
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
 
     _setup_logging(config)
 
