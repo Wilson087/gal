@@ -153,7 +153,21 @@ class FadeIn(Component):
             yield Fill(self.bounds, WHITE, opacity=round(255*(1-enter(self.age/self.duration))))
 
 
+class Ribbon(Component):
+    """设置页的双色横幅。"""
+
+    def __init__(self, start: str, end: str):
+        super().__init__()
+        self.start, self.end = color(start), color(end)
+
+    def draw(self) -> Iterable[Primitive]:
+        b = self.bounds
+        for i in range(64):
+            x = b.x + i*b.width/64
+            yield Fill(Rect(x, b.y, b.width/64, b.height), mix(self.start, self.end, i/63))
+
+
 def register(ui: UIRuntime) -> None:
     ui.layouts.register("MenuColumn", MenuColumn)
-    for cls in (Mist, Petals, Logo, MenuButton, FadeIn):
+    for cls in (Mist, Petals, Logo, MenuButton, FadeIn, Ribbon):
         ui.components.register(cls.__name__, cls)

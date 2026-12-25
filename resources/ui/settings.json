@@ -1,0 +1,412 @@
+{
+  "styles": {
+    "button": {
+      "width": 147,
+      "height": 44,
+      "background": "#149BAF",
+      "foreground": "#FFFFFF",
+      "size": 13,
+      "bold": true,
+      "radius": 10,
+      "highlight": "#E45285"
+    },
+    "content": {"x": 165, "y": 154, "width": 937, "height": 474},
+    "exit": {"extends": "button", "background": "#E45285", "highlight": "#BD3865", "x": 1096, "y": 649},
+    "slider": {"height": 50, "accent": "#149BAF"},
+    "note": {"size": 14, "foreground": "#52728F", "align": "left", "height": 34}
+  },
+  "root": {
+    "type": "Panel",
+    "style": {"x": 8, "y": 8, "width": 1264, "height": 704, "background": "#FFFDFC"},
+    "children": [
+      {"type": "Panel", "style": {"x": -8, "y": -8, "width": 1280, "height": 720, "background": "#FFFDFC"}},
+      {
+        "type": "Ribbon",
+        "style": {"x": -8, "y": -8, "width": 1280, "height": 152},
+        "props": {"start": "#F791AD", "end": "#75CFC9"}
+      },
+      {
+        "type": "Label",
+        "props": {"text": "SYSTEM"},
+        "style": {"x": 24, "y": 7, "width": 270, "height": 70, "size": 36, "foreground": "#FFFFFF", "bold": true, "align": "left"}
+      },
+      {
+        "type": "Label",
+        "props": {"text": "系 统 设 置"},
+        "style": {"x": 30, "y": 80, "width": 140, "height": 44, "size": 16, "foreground": "#FFFFFF", "bold": true, "align": "left"}
+      },
+      {
+        "type": "Panel",
+        "style": {"x": 322, "y": 12, "width": 755, "height": 53, "radius": 10, "background": "#FFF8FA"},
+        "children": [
+          {
+            "type": "Label",
+            "props": {"text": "HELP"},
+            "style": {
+              "x": 19,
+              "y": 0,
+              "width": 70,
+              "height": 53,
+              "size": 12,
+              "foreground": "#E45285",
+              "bold": true,
+              "align": "left"
+            }
+          },
+          {
+            "type": "Label",
+            "id": "help",
+            "props": {"text": {"bind": "help"}},
+            "style": {"x": 91, "width": 653, "height": 53, "size": 12, "align": "left"}
+          }
+        ]
+      },
+      {"type": "TabStrip", "style": {"x": 186, "y": 82, "width": 1052, "height": 62}},
+      {
+        "type": "SettingsPage",
+        "style": "content",
+        "children": [
+          {
+            "type": "Container",
+            "layout": {"type": "Vertical", "gap": 24},
+            "style": {"y": 128, "height": 74},
+            "children": [
+              {
+                "type": "Slider",
+                "id": "overlay",
+                "props": {"label": "菜单遮罩", "value": {"bind": "overlay"}, "unit": "%", "delay": 0.0},
+                "style": "slider",
+                "events": {"change": "preference"}
+              }
+            ]
+          },
+          {
+            "type": "Button",
+            "id": "fullscreen",
+            "style": {"extends": "button", "x": 237, "y": 211, "width": 240},
+            "props": {"text": {"bind": "fullscreen"}},
+            "events": {"click": "fullscreen"}
+          },
+          {
+            "type": "Label",
+            "props": {"text": "显示模式"},
+            "style": {
+              "x": 5,
+              "y": 210,
+              "width": 219,
+              "height": 45,
+              "size": 15,
+              "foreground": "#314667",
+              "bold": false,
+              "align": "left"
+            }
+          },
+          {
+            "type": "Label",
+            "props": {"text": "F11   /   Alt + Enter"},
+            "style": {
+              "x": 510,
+              "y": 210,
+              "width": 264,
+              "height": 45,
+              "size": 13,
+              "foreground": "#52728F",
+              "bold": false,
+              "align": "left"
+            }
+          }
+        ],
+        "props": {"title": "显示", "english": "DISPLAY", "help": "切换窗口与全屏，调整标题画面左侧的浅色遮罩。"},
+        "id": "display"
+      },
+      {
+        "type": "SettingsPage",
+        "style": "content",
+        "children": [
+          {
+            "type": "Container",
+            "layout": {"type": "Vertical", "gap": 24},
+            "style": {"y": 128, "height": 74},
+            "children": [
+              {
+                "type": "Slider",
+                "id": "skip_rate",
+                "props": {
+                  "label": "快进速度",
+                  "value": {"bind": "skip_rate"},
+                  "unit": "句/秒",
+                  "limits": {"bind": "limits.skip_rate"},
+                  "delay": 0.0
+                },
+                "style": "slider",
+                "events": {"change": "preference"}
+              }
+            ]
+          },
+          {
+            "type": "Label",
+            "style": {"extends": "note", "x": 5, "y": 226},
+            "props": {"text": "按住 Ctrl 临时快进，按 F7 开启或停止持续快进。"}
+          },
+          {
+            "type": "Label",
+            "style": {"extends": "note", "x": 5, "y": 278},
+            "props": {"text": "Shift + F2 快速保存，Shift + F3 快速读取。快速进度独立于手动存档。"}
+          }
+        ],
+        "props": {"title": "程序", "english": "PROGRAM", "help": "调整持续快进与按住 Ctrl 快进的速度。遇到选项自动停止。"},
+        "id": "program"
+      },
+      {
+        "type": "SettingsPage",
+        "style": "content",
+        "children": [
+          {
+            "type": "Container",
+            "layout": {"type": "Vertical", "gap": 24},
+            "style": {"y": 128, "height": 222},
+            "children": [
+              {
+                "type": "Slider",
+                "id": "speed",
+                "props": {
+                  "label": "文本速度",
+                  "value": {"bind": "speed"},
+                  "unit": "",
+                  "limits": {"bind": "limits.speed"},
+                  "delay": 0.0
+                },
+                "style": "slider",
+                "events": {"change": "preference"}
+              },
+              {
+                "type": "Slider",
+                "id": "delay",
+                "props": {
+                  "label": "自动等待",
+                  "value": {"bind": "delay"},
+                  "unit": "秒",
+                  "limits": {"bind": "limits.delay"},
+                  "delay": 0.025
+                },
+                "style": "slider",
+                "events": {"change": "preference"}
+              },
+              {
+                "type": "Slider",
+                "id": "opacity",
+                "props": {
+                  "label": "对话框不透明度",
+                  "value": {"bind": "opacity"},
+                  "unit": "%",
+                  "limits": {"bind": "limits.opacity"},
+                  "delay": 0.05
+                },
+                "style": "slider",
+                "events": {"change": "preference"}
+              }
+            ]
+          },
+          {
+            "type": "DialoguePreview",
+            "style": {"y": 346, "height": 109},
+            "props": {"speaker": {"bind": "speaker"}, "text": {"bind": "preview"}, "opacity": {"bind": "opacity"}}
+          }
+        ],
+        "props": {"title": "文本", "english": "TEXT", "help": "调整逐字显示速度、基础等待时间和对白底板的不透明度。"},
+        "id": "text"
+      },
+      {
+        "type": "SettingsPage",
+        "style": "content",
+        "children": [
+          {
+            "type": "Container",
+            "layout": {"type": "Vertical", "gap": 24},
+            "style": {"y": 128, "height": 296},
+            "children": [
+              {
+                "type": "Slider",
+                "id": "master",
+                "props": {"label": "主音量", "value": {"bind": "master"}, "unit": "%", "delay": 0.0},
+                "style": "slider",
+                "events": {"change": "preference"}
+              },
+              {
+                "type": "Slider",
+                "id": "bgm",
+                "props": {"label": "背景音乐", "value": {"bind": "bgm"}, "unit": "%", "delay": 0.025},
+                "style": "slider",
+                "events": {"change": "preference"}
+              },
+              {
+                "type": "Slider",
+                "id": "voice",
+                "props": {"label": "角色语音", "value": {"bind": "voice"}, "unit": "%", "delay": 0.05},
+                "style": "slider",
+                "events": {"change": "preference"}
+              },
+              {
+                "type": "Slider",
+                "id": "se",
+                "props": {"label": "音效", "value": {"bind": "se"}, "unit": "%", "delay": 0.075},
+                "style": "slider",
+                "events": {"change": "preference"}
+              }
+            ]
+          }
+        ],
+        "props": {"title": "声音", "english": "SOUND", "help": "分别调整各声道音量。主音量会影响所有声音。"},
+        "id": "sound"
+      },
+      {
+        "type": "SettingsPage",
+        "style": "content",
+        "children": [
+          {
+            "type": "Toggle",
+            "id": "confirm.save",
+            "props": {"label": "覆盖存档", "value": {"bind": "confirm.save"}},
+            "style": {"x": 8, "y": 106, "width": 213, "height": 71},
+            "events": {"change": "preference"}
+          },
+          {
+            "type": "Toggle",
+            "id": "confirm.load",
+            "props": {"label": "游戏中读取存档", "value": {"bind": "confirm.load"}},
+            "style": {"x": 350, "y": 106, "width": 213, "height": 71},
+            "events": {"change": "preference"}
+          },
+          {
+            "type": "Toggle",
+            "id": "confirm.quick_save",
+            "props": {"label": "快速保存", "value": {"bind": "confirm.quick_save"}},
+            "style": {"x": 692, "y": 106, "width": 213, "height": 71},
+            "events": {"change": "preference"}
+          },
+          {
+            "type": "Toggle",
+            "id": "confirm.quick_load",
+            "props": {"label": "快速读取", "value": {"bind": "confirm.quick_load"}},
+            "style": {"x": 8, "y": 218, "width": 213, "height": 71},
+            "events": {"change": "preference"}
+          },
+          {
+            "type": "Toggle",
+            "id": "confirm.title",
+            "props": {"label": "返回标题", "value": {"bind": "confirm.title"}},
+            "style": {"x": 350, "y": 218, "width": 213, "height": 71},
+            "events": {"change": "preference"}
+          },
+          {
+            "type": "Toggle",
+            "id": "confirm.quit",
+            "props": {"label": "退出游戏", "value": {"bind": "confirm.quit"}},
+            "style": {"x": 692, "y": 218, "width": 213, "height": 71},
+            "events": {"change": "preference"}
+          },
+          {
+            "type": "Toggle",
+            "id": "confirm.reset",
+            "props": {"label": "恢复默认设置", "value": {"bind": "confirm.reset"}},
+            "style": {"x": 8, "y": 330, "width": 213, "height": 71},
+            "events": {"change": "preference"}
+          },
+          {
+            "type": "Label",
+            "props": {"text": "删除存档始终需要确认"},
+            "style": {
+              "x": 350,
+              "y": 355,
+              "width": 500,
+              "height": 38,
+              "size": 13,
+              "foreground": "#52728F",
+              "bold": false,
+              "align": "left"
+            }
+          }
+        ],
+        "props": {"title": "确认", "english": "DIALOG", "help": "开启后，执行对应操作前会询问。永久删除存档始终需要确认。"},
+        "id": "dialog"
+      },
+      {
+        "type": "SettingsPage",
+        "props": {"title": "快捷键", "english": "SHORTCUT", "help": "将鼠标移到青色键帽或说明上查看功能。左右键切换分页。", "heading": false},
+        "children": [
+          {
+            "type": "KeyboardDiagram",
+            "style": {"x": -8, "y": 174, "width": 1280, "height": 440},
+            "events": {"help": "help"}
+          },
+          {
+            "type": "Label",
+            "props": {"text": "Shift + F2    快速保存      Shift + F3    快速读取"},
+            "style": {
+              "x": 38,
+              "y": 568,
+              "width": 430,
+              "height": 28,
+              "size": 12,
+              "foreground": "#314667",
+              "bold": true,
+              "align": "left"
+            }
+          },
+          {
+            "type": "Label",
+            "props": {"text": "Alt + Enter    切换全屏"},
+            "style": {
+              "x": 38,
+              "y": 596,
+              "width": 350,
+              "height": 26,
+              "size": 11,
+              "foreground": "#52728F",
+              "bold": false,
+              "align": "left"
+            }
+          }
+        ],
+        "id": "shortcut"
+      },
+      {"type": "Panel", "style": {"y": 633, "width": 1264, "height": 71, "radius": 7, "background": "#F8F0F5"}},
+      {
+        "type": "Label",
+        "props": {"text": "←  →    切换分页        Esc    返回"},
+        "style": {
+          "x": 31,
+          "y": 649,
+          "width": 460,
+          "height": 44,
+          "size": 12,
+          "foreground": "#52728F",
+          "bold": false,
+          "align": "left"
+        }
+      },
+      {
+        "type": "Button",
+        "id": "return_title",
+        "style": {"extends": "button", "x": 616, "y": 649},
+        "props": {"text": "返回标题"},
+        "events": {"click": "title"}
+      },
+      {
+        "type": "Button",
+        "id": "back",
+        "style": {"extends": "button", "x": 776, "y": 649},
+        "props": {"text": {"bind": "back"}},
+        "events": {"click": "back"}
+      },
+      {
+        "type": "Button",
+        "id": "reset",
+        "style": {"extends": "button", "x": 936, "y": 649},
+        "props": {"text": "恢复默认"},
+        "events": {"click": "reset"}
+      },
+      {"type": "Button", "id": "quit", "style": "exit", "props": {"text": "退出游戏"}, "events": {"click": "quit"}}
+    ]
+  }
+}

@@ -147,6 +147,7 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
 
     def on_deactivate(self) -> None:
         """窗口失去焦点 — 暂停游戏逻辑。"""
+        self._game.ui_manager.settings.cancel_drag()
         self._game.fast_forward = False
         self._game.skip_held = False
         self._game.paused = True

@@ -48,10 +48,11 @@ class TestPacker(unittest.TestCase):
             file.write_text(project + f'\n[ui]\nmodule="{module}"\n', encoding="utf8")
             with self.assertRaises(ValueError):
                 Project.load(file)
-        file.write_text(project + '\n[ui]\ntitle="ui/title.json"\nmodule="components/main.py"\n',
+        file.write_text(project + '\n[ui]\ntitle="ui/title.json"\nsettings="ui/options.json"\nmodule="components/main.py"\n',
                         encoding="utf8")
         cfg = AppConfig.from_project(Project.load(self.root))
         self.assertEqual(cfg.title_layout, "ui/title.json")
+        self.assertEqual(cfg.settings_layout, "ui/options.json")
         self.assertEqual(cfg.ui_module, self.root / "components" / "main.py")
 
     def test_roundtrip_and_empty_file(self):

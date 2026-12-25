@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import sys
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import tests._mocks  # noqa: F401 — pyglet mock setup
 
 from src.core.events import Event
+from ui import MemoryRenderer
 from src.graphics.ui import (
     UIElement,
     DialogBox,
@@ -64,6 +65,10 @@ class _UIBase(unittest.TestCase):
     """UI 测试基类 —— 提供 mock 对象创建和 mock 重置。"""
 
     def setUp(self) -> None:
+        # 设置已迁移至 UIRuntime，独立测组件树，真实渲染由窗口测试覆盖。
+        backend = patch("src.graphics.settings.PygletRenderer", side_effect=lambda *args: MemoryRenderer())
+        backend.start()
+        self.addCleanup(backend.stop)
         for mod_name in ("pyglet.text", "pyglet.shapes", "pyglet.window"):
             mock_mod = sys.modules.get(mod_name)
             if mock_mod is not None:
@@ -359,22 +364,22 @@ class TestSettingsPanel(_UIBase):
                                   audio_manager=audio)
             panel.apply_preferences(Preferences(path))
             panel.show()
-            panel._sliders["overlay"].set_value(0.25)
+            panel.ui.by_id["overlay"].set_value(0.25)
             panel.select_page(2)
-            panel._sliders["speed"].set_value(110)
-            panel._sliders["delay"].set_value(2.5)
+            panel.ui.by_id["speed"].set_value(110)
+            panel.ui.by_id["delay"].set_value(2.5)
             panel.select_page(3)
-            panel._sliders["master"].set_value(0)
+            panel.ui.by_id["master"].set_value(0)
             panel.hide()
             panel.apply_preferences(Preferences(path))
             panel.show()
             self.assertEqual(panel.page, 3)
-            self.assertEqual(panel._sliders["master"].current, 0)
+            self.assertEqual(panel.ui.by_id["master"].current, 0)
             panel.select_page(0)
-            self.assertEqual(panel._sliders["overlay"].current, 0.25)
+            self.assertEqual(panel.ui.by_id["overlay"].current, 0.25)
             panel.select_page(2)
-            self.assertEqual(panel._sliders["speed"].current, 110)
-            self.assertEqual(panel._sliders["delay"].current, 2.5)
+            self.assertEqual(panel.ui.by_id["speed"].current, 110)
+            self.assertEqual(panel.ui.by_id["delay"].current, 2.5)
             audio.set_volume.assert_any_call("master", 0.0)
             path.write_text('{"speed":-3,"bgm":true}', encoding="utf-8")
             prefs = Preferences(path)
@@ -384,20 +389,45 @@ class TestSettingsPanel(_UIBase):
     def test_tab_switches_and_help(self) -> None:
         panel = SettingsPanel(self._mock_batch, self._mock_group, 1280, 720)
         panel.show()
-        self.assertEqual(len(panel.PAGES), 6)
+        self.assertEqual(len(panel.pages), 6)
         panel.handle_click(1170, 600)
         self.assertEqual(panel.page, 5)
         panel.motion(390, 400)
-        self.assertIn("Shift + F2", panel._help.text)
+        self.assertIn("Shift + F2", panel.ui.by_id["help"].text)
         panel.handle_click(470, 600)
-        self.assertEqual(set(panel._sliders), {"skip_rate"})
-        self.assertIsNone(panel._keyboard)
+        self.assertTrue(panel.pages[1].visible)
+        self.assertFalse(panel.pages[5].visible)
         panel.handle_click(990, 600)
         panel.handle_click(320, 393)
         self.assertFalse(panel.preferences.confirm["save"])
         panel.reset_defaults()
         self.assertTrue(panel.preferences.confirm["save"])
         panel.hide()
+
+    def test_reordered_pages_drive_tabs_and_bindings(self) -> None:
+        from systems.files import ResourceFiles
+        from ui import load_extension
+        from pathlib import Path
+
+        files = ResourceFiles("resources")
+        layout = files.read_json("ui/settings.json")
+        items = layout["root"]["children"]
+        pages = [item for item in items if item["type"] == "SettingsPage"]
+        layout["root"]["children"] = [
+            item for item in items if item["type"] != "SettingsPage"
+        ] + [pages[3], pages[0]]
+        resources = MagicMock()
+        resources.read_json.return_value = layout
+        panel = SettingsPanel(self._mock_batch, self._mock_group, 1280, 720)
+        panel.configure(resources, "ui/alternate.json", load_extension(Path("components/spring.py")))
+        panel.show()
+        self.assertEqual([p.title for p in panel.pages], ["声音", "显示"])
+        panel.handle_click(1010, 600)
+        self.assertTrue(panel.pages[1].visible)
+        panel.select_page(2)
+        self.assertTrue(panel.pages[0].visible)
+        panel.hide()
+        resources.read_json.assert_called_once_with("ui/alternate.json")
 
     def test_settings_click_outside(self) -> None:
         panel = SettingsPanel(
@@ -419,21 +449,21 @@ class TestSettingsPanel(_UIBase):
 
         panel.select_page(3)
         # 先模拟点击滑块手柄开始拖动
-        bgm_slider = panel._sliders["bgm"]
-        hx = bgm_slider.handle.x + bgm_slider.handle.width / 2
-        hy = bgm_slider.handle.y + bgm_slider.handle.height / 2
+        bgm_slider = panel.ui.by_id["bgm"]
+        hx = bgm_slider.knob_x
+        hy = 720 - bgm_slider.track.y - bgm_slider.track.height / 2
         panel.handle_click(hx, hy)
-        self.assertEqual(panel._dragging_slider, "bgm")
+        self.assertIs(panel.ui.capture, bgm_slider)
 
         # 拖动到滑轨最右端
-        bar_right = bgm_slider.bar.x + bgm_slider.bar.width
+        bar_right = bgm_slider.track.x + bgm_slider.track.width
         panel.handle_mouse_drag(bar_right, hy)
         # 值应接近 1.0
         self.assertAlmostEqual(bgm_slider.current, 1.0, delta=0.05)
 
         # 释放
         panel.handle_mouse_release(0, 0)
-        self.assertIsNone(panel._dragging_slider)
+        self.assertIsNone(panel.ui.capture)
 
     def test_settings_click_fullscreen_toggle(self) -> None:
         w = self._mock_window
@@ -444,10 +474,10 @@ class TestSettingsPanel(_UIBase):
         panel.show()
 
         # 点击全屏按钮
-        r = panel._fullscreen_btn_rect
+        r = panel.ui.by_id["fullscreen"].bounds
         self.assertIsNotNone(r)
         cx = r.x + r.width / 2
-        cy = r.y + r.height / 2
+        cy = 720 - r.y - r.height / 2
         panel.handle_click(cx, cy)
 
         w.set_fullscreen.assert_called_once_with(True)
@@ -508,14 +538,15 @@ class TestUIManager(_UIBase):
         ui.dialog.show_text("", "开场旁白")
         self.assertEqual(ui.dialog.tool_at(288, 55), -1)
         ui._on_click(x=1013, y=55)
-        button = ui.settings._title_button
-        self.assertIsNotNone(button)
-        ui._on_click(x=button.x + button.width / 2, y=button.y + button.height / 2)
+        button = ui.settings.ui.by_id["return_title"]
+        self.assertTrue(button.visible)
+        b = button.bounds
+        ui._on_click(x=b.x+b.width/2, y=720-b.y-b.height/2)
         bus.emit.assert_called_once_with("story_menu", mode="title")
         self.assertTrue(ui.settings.visible)
         ui.settings.hide()
         ui.settings.show()
-        self.assertIsNone(ui.settings._title_button)
+        self.assertFalse(ui.settings.ui.by_id["return_title"].visible)
 
     def test_choice_keeps_save_accessible(self) -> None:
         bus = self._mock_event_bus

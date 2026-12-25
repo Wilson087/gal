@@ -15,6 +15,7 @@ import tests._mocks  # noqa: F401 — pyglet mock setup
 from src.graphics.main_menu import MainMenu
 from src.project import Project
 from systems.files import ResourceFiles
+from ui import load_extension
 from pathlib import Path
 
 
@@ -60,7 +61,7 @@ class TestMainMenu(unittest.TestCase):
         resources = MagicMock()
         resources.read_json.side_effect = ResourceFiles(project.resources).read_json
         menu = MainMenu(MagicMock(), MagicMock(), 1280, 720, resources, bus,
-                        layout=project.title_layout, module=project.ui_module)
+                        layout=project.title_layout, register=load_extension(project.ui_module))
         self.addCleanup(menu.hide)
         return menu
 

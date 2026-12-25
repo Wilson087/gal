@@ -131,6 +131,9 @@ class Game:
         from graphics.gallery import CGGallery, MusicRoom, CharacterViewer
         from graphics.main_menu import MainMenu
         from graphics.slots import StoryMenu
+        from ui import load_extension
+
+        register_ui = load_extension(self.config.ui_module)
 
         # ── Layer 1: 资源管理器 ──────────────────────────
         self.resource_manager: ResourceManager = ResourceManager(self.config.resource_root)
@@ -230,7 +233,7 @@ class Game:
         self.main_menu: MainMenu = MainMenu(
             story_title=self.config.story_title, subtitle=self.config.story_subtitle,
             backgrounds=self.config.title_backgrounds, layout=self.config.title_layout,
-            module=self.config.ui_module,
+            register=register_ui,
             batch=self.layers.batch,
             ui_group=self.layers.get_group(Layer.UI),
             width=self.config.width,
@@ -238,6 +241,8 @@ class Game:
             resource_manager=self.resource_manager,
             event_bus=self.events,
         )
+        self.ui_manager.settings.configure(
+            self.resource_manager, self.config.settings_layout, register_ui)
         self.register("main_menu", self.main_menu)
         logger.info("MainMenu 已初始化")
 
@@ -435,6 +440,8 @@ class Game:
 
     def handle_mouse_drag(self, x: int, y: int, buttons: int = 0, modifiers: int = 0) -> None:
         """鼠标拖动 — 按状态分发。"""
+        if self.story_menu.mode:
+            return
         if self._state in (GameState.NOVEL, GameState.TITLE):
             if self.ui_manager is not None:
                 self.ui_manager.handle_mouse_drag(x, y)
@@ -935,7 +942,7 @@ class Game:
         if self.audio is not None:
             self.audio.shutdown()
         if self.ui_manager.settings.visible:
-            self.ui_manager.settings.preferences.save()
+            self.ui_manager.settings.dispose()
         if self.resource_manager is not None:
             self.resource_manager.shutdown()
         self.story_menu.close()

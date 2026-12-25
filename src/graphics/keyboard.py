@@ -1,33 +1,39 @@
-"""快捷键帮助页。按键与标注均接受鼠标指向。"""
+"""键盘图只生成绘制指令。键帽与标注共用快捷键表和悬停逻辑。"""
 from __future__ import annotations
 
-import pyglet.shapes as shapes
-from pyglet.graphics import Batch, Group
-from pyglet.text import Label
+from collections.abc import Iterable
 from core.shortcuts import FUNCTIONS, HELP
-from .typography import label
+from ui import Component, Ellipse, Fill, Line, Primitive, Rect, Text, UIEvent
+from ui.render import RGB
 from .spring import WHITE, INK, SEA, PINK
 
 MINT = (200, 240, 237)
 LINE = (69, 161, 170)
 
 
-class KeyboardDiagram:
-    def __init__(self, batch: Batch, parent: Group) -> None:
-        self.items: list[shapes.ShapeBase | Label] = []
-        self.hits: list[tuple[float, float, float, float, str]] = []
-        self.keys: dict[str, list[shapes.RoundedRectangle]] = {}
-        self.tags: dict[str, shapes.RoundedRectangle] = {}
+class KeyboardDiagram(Component):
+    tracks_pointer = True
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.items: list[Primitive] = []
+        self.hits: list[tuple[Rect, str]] = []
+        self.keys: dict[str, Rect] = {}
         self.active = ""
-        self.centers: dict[str, tuple[float, float]] = {}
-        self.batch = batch
-        self.groups = [Group(order=i, parent=parent) for i in range(7)]
-        self.box(245, 166, 790, 268, 15, (98, 172, 179), 0)
-        self.box(247, 171, 786, 261, 13, (231, 247, 245), 1)
+
+    def on_layout(self) -> None:
+        self._build()
+
+    def _build(self) -> None:
+        self.items.clear()
+        self.keys.clear()
+        self.hits.clear()
+        self._rect(245, 166, 790, 268, 15, (98, 172, 179))
+        self._rect(247, 171, 786, 261, 13, (231, 247, 245))
         self.key("Esc", 261, 383)
         for i in range(12):
             self.key(f"F{i+1}", 327 + 44*i + 23*(i//4), 383)
-        rows = [
+        rows: list[list[tuple[str, float]]] = [
             [("·",1), *[(str(n%10),1) for n in range(1,11)], ("-",1), ("=",1), ("Back",2)],
             [("Tab",1.5), *[(n,1) for n in "QWERTYUIOP[]"], ("／",1.5)],
             [("Caps",1.8), *[(n,1) for n in "ASDFGHJKL；’"], ("Enter",2.2)],
@@ -36,15 +42,15 @@ class KeyboardDiagram:
              ("",1.5), ("Ctrl",1.5)],
         ]
         for row, specs in enumerate(rows):
-            x = 261
+            x = 261.0
             for name, units in specs:
                 self.key(name, round(x), 338-row*39, round(units*43)-4)
                 x += units*43
         for i, names in enumerate([("Ins","Home","PgUp"), ("Del","End","PgDn"),
                                    (None,"↑",None), ("←","↓","→")]):
-            for j, name in enumerate(names):
-                if name:
-                    self.key(name, 913+37*j, 338-(i if i < 2 else i+1)*39, 34)
+            for j, symbol in enumerate(names):
+                if symbol:
+                    self.key(symbol, 913+37*j, 338-(i if i < 2 else i+1)*39, 34)
 
         for i, (name, binding) in enumerate(FUNCTIONS.items()):
             self.tag(name, binding.title, 169+i*105, 500, 94, "top")
@@ -59,64 +65,60 @@ class KeyboardDiagram:
         self.tag("←", "焦点前移", 823, 128, 132, "bottom")
         self.tag("↓", "焦点后移", 1000, 128, 132, "bottom")
 
-    def box(self, x, y, w, h, r, color, layer):
-        rect = shapes.RoundedRectangle(x=x, y=y, width=w, height=h, radius=r, color=color,
-                                       batch=self.batch, group=self.groups[layer])
-        self.items.append(rect)
+    def _point(self, x: float, y: float) -> tuple[float, float]:
+        # 键盘内部保留原图的设计坐标，命中区域也使用同一变换。
+        b = self.bounds
+        return b.x + x*b.width/1280, b.y + (538-y)*b.height/440
+
+    def _rect(self, x: float, y: float, w: float, h: float, radius: float, rgb: RGB) -> Rect:
+        rect = Rect(*self._point(x, y+h), w*self.bounds.width/1280, h*self.bounds.height/440)
+        self.items.append(Fill(rect, rgb, radius))
         return rect
 
-    def text(self, value, x, y, size, color, layer):
-        self.items.append(label(value, x=x, y=y, anchor_x="center", anchor_y="center",
-                                 font_name="Microsoft YaHei", font_size=size, weight="bold",
-                                 color=(*color, 255), batch=self.batch, group=self.groups[layer]))
+    def text(self, value: str, x: float, y: float, size: float, rgb: RGB) -> None:
+        self.items.append(Text(value, *self._point(x, y), rgb, size, bold=True))
 
-    def key(self, name, x, y, width=39):
+    def key(self, name: str, x: float, y: float, width: float = 39) -> None:
         bound = name in HELP
-        self.box(x, y-2, width, 34, 5, LINE if bound else (190, 218, 218), 2)
-        rect = self.box(x, y, width, 34, 5, MINT if bound else WHITE, 3)
+        self._rect(x, y-2, width, 34, 5, LINE if bound else (190, 218, 218))
+        fill = (255, 188, 211) if bound and self.active == name else MINT if bound else WHITE
+        rect = self._rect(x, y, width, 34, 5, fill)
         self.text(name, x+width/2, y+17, 9 if width < 40 and len(name)>3 else 11,
-                  INK if bound else (148, 172, 194), 4)
+                  INK if bound else (148, 172, 194))
         if bound:
-            self.hits.append((x, y, width, 34, name))
-            self.keys.setdefault(name, []).append(rect)
-            self.centers.setdefault(name, (x+width/2, y+17))
+            self.hits.append((rect, name))
+            self.keys.setdefault(name, rect)
 
-    def tag(self, name, title, x, y, width, side):
-        kx, ky = self.centers[name]
+    def tag(self, name: str, title: str, x: float, y: float, width: int, side: str) -> None:
+        key = self.keys[name]
+        kx, ky = key.x+key.width/2, key.y+key.height/2
+        target = self._point(x, y)
         if side in ("top", "bottom"):
-            ky += 17 if side == "top" else -17
-            middle = (y+ky)/2
-            points = [(kx, ky), (kx, middle), (x, y)]
+            ky = key.y if side == "top" else key.y + key.height
+            elbow = (kx, (target[1]+ky)/2)
         else:
-            rect = self.keys[name][0]
-            kx = rect.x if side == "left" else rect.x + rect.width
-            points = [(kx, ky), (222 if side=="left" else 1055, ky), (x, y)]
-        for a, b in zip(points, points[1:]):
-            self.items.append(shapes.Line(*a, *b, thickness=1.5, color=LINE,
-                                          batch=self.batch, group=self.groups[5]))
-        self.items.append(shapes.Circle(kx, ky, 3.5, color=SEA, batch=self.batch, group=self.groups[5]))
-        self.tags[name] = self.box(x-width/2, y-15, width, 30, 15, SEA, 6)
-        self.text(title, x, y, 12, WHITE, 6)
-        self.hits.append((x-width/2, y-15, width, 30, name))
+            kx = key.x if side == "left" else key.x + key.width
+            elbow = (self._point(222 if side == "left" else 1055, y)[0], ky)
+        self.items.append(Line((kx,ky), elbow, LINE, 1.5))
+        self.items.append(Line(elbow, target, LINE, 1.5))
+        self.items.append(Ellipse(kx, ky, 3.5, 3.5, SEA))
+        rect = self._rect(x-width/2, y-15, width, 30, 15, PINK if self.active == name else SEA)
+        self.text(title, x, y, 12, WHITE)
+        self.hits.append((rect, name))
 
-    def point(self, x: float, y: float) -> str:
-        name = next((n for a,b,w,h,n in self.hits if a<=x<=a+w and b<=y<=b+h), "")
-        if self.active != name:
-            for rect in self.keys.get(self.active, ()):
-                rect.color = MINT
-            for rect in self.keys.get(name, ()):
-                rect.color = (255, 188, 211)
-            if self.active in self.tags:
-                self.tags[self.active].color = SEA
-            if name in self.tags:
-                self.tags[name].color = PINK
-            self.active = name
-        return HELP.get(name, "")
+    def handle_event(self, event: UIEvent) -> bool:
+        if event.kind in ("move", "leave"):
+            name = ""
+            if event.kind == "move" and event.x is not None and event.y is not None:
+                x, y = event.x, event.y
+                name = next((key for rect, key in self.hits if rect.contains(x, y)), "")
+            if self.active != name:
+                self.active = name
+                self._build()
+                self.dirty = True
+                self.handle_event(UIEvent("help", self, value=HELP.get(name, "")))
+            return True
+        return super().handle_event(event)
 
-    def delete(self) -> None:
-        for item in self.items:
-            item.delete()
-        self.items.clear()
-        self.keys.clear()
-        self.tags.clear()
-        self.hits.clear()
+    def draw(self) -> Iterable[Primitive]:
+        return self.items

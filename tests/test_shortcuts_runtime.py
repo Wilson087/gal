@@ -16,7 +16,8 @@ def test_shortcut_dispatch():
         import pyglet
         sys.path.insert(0, "src")
         pyglet.options.audio = ("silent",)
-        from main import GameWindow, AppConfig, key
+        from main import GameWindow, AppConfig, Project, key
+        from pathlib import Path
         from core.events import GameState
 
         original = pyglet.window.Window.__init__
@@ -26,7 +27,9 @@ def test_shortcut_dispatch():
 
         with tempfile.TemporaryDirectory(dir=".") as root:
             with patch.object(pyglet.window.Window, "__init__", hidden):
-                window = GameWindow(AppConfig(save_path=root))
+                config = AppConfig.from_project(Project.load(Path(".")))
+                config.save_path = root
+                window = GameWindow(config)
             game = window._game
             ui = game.ui_manager
             panel = ui.settings
@@ -55,6 +58,29 @@ def test_shortcut_dispatch():
             press(key.F8, 0)
             press(key.LEFT, 0)
             assert panel.page == 5
+            assert panel.ui.by_id["return_title"].visible
+            game.handle_mouse_motion(390, 400)
+            assert "Shift + F2" in panel.ui.by_id["help"].text
+            for i in range(6):
+                game.on_click(294 + i * 176, 600)
+                game.update(.5)
+                window.on_draw()
+                assert panel.page == i and panel.pages[i].visible
+                assert sum(page.visible for page in panel.pages) == 1
+            panel.select_page(3)
+            bar = panel.ui.by_id["voice"].track
+            game.on_click(int(bar.x + bar.width / 2), round(720-bar.y))
+            game.handle_mouse_drag(-1, 0)
+            assert game.audio.get_volume("voice") == 0
+            press(key.LEFT, 0)
+            assert panel.ui.capture is None
+            game.handle_mouse_drag(9999, 0)
+            assert game.audio.get_volume("voice") == 0
+            game.handle_mouse_release(0, 0)
+            game.on_click(1010, 41)
+            assert menu.mode == "reset"
+            game.on_click(720, 285)
+            assert panel.visible and game.audio.get_volume("voice") == 1
             press(key.F2, 0)
             assert not menu.mode
             window.on_draw()

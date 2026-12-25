@@ -1,9 +1,8 @@
 """标题界面桥接游戏事件、项目 UI 以及 pyglet 逻辑坐标。"""
 from __future__ import annotations
 
-import runpy
+from collections.abc import Callable
 from functools import partial
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pyglet.graphics import Batch, Group
@@ -53,7 +52,8 @@ class MainMenu:
         self, batch: Batch, ui_group: Group, width: int, height: int,
         resource_manager: ResourceManager | None = None, event_bus: EventBus | None = None,
         story_title: str = "Visual Novel", subtitle: str = "",
-        backgrounds: tuple[str, ...] = (), layout: str | None = None, module: Path | None = None,
+        backgrounds: tuple[str, ...] = (), layout: str | None = None,
+        register: Callable[[UIRuntime], None] | None = None,
     ) -> None:
         self._event_bus = event_bus
         self._canvas = Rect(0, 0, width, height)
@@ -65,13 +65,7 @@ class MainMenu:
         self.ui = UIRuntime(PygletRenderer(batch, ui_group, height, resource_manager), resource_manager)
         for action in _ACTIONS:
             self.ui.actions.register(action, partial(self._select, action))
-        if module is not None:
-            # 只执行项目显式指定的可信扩展，JSON 仅查找注册名。
-            if not module.is_file():
-                raise FileNotFoundError(module)
-            register = runpy.run_path(str(module)).get("register")
-            if not callable(register):
-                raise ValueError(f"{module} 缺少 register(ui) 函数")
+        if register is not None:
             register(self.ui)
         self._notice_time = 0.
         self._default_notice = ""

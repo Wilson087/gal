@@ -65,6 +65,7 @@ class AppConfig:
     preview_speaker: str = "旁白"
     preview_text: str = "在这里预览对白文字与背景的显示效果。"
     title_layout: str | None = None
+    settings_layout: str | None = None
     ui_module: Path | None = None
 
     @classmethod
@@ -75,5 +76,6 @@ class AppConfig:
             opening_script=project.entry, title_backgrounds=project.backgrounds,
             menu_sound=project.menu_sound, preview_speaker=project.preview_speaker,
             preview_text=project.preview_text,
-            title_layout=project.title_layout, ui_module=project.ui_module,
+            title_layout=project.title_layout, settings_layout=project.settings_layout,
+            ui_module=project.ui_module,
         )
