@@ -13,6 +13,9 @@ from unittest.mock import MagicMock
 import tests._mocks  # noqa: F401 — pyglet mock setup
 
 from src.graphics.main_menu import MainMenu
+from src.project import Project
+from systems.files import ResourceFiles
+from pathlib import Path
 
 
 class TestMainMenu(unittest.TestCase):
@@ -52,51 +55,81 @@ class TestMainMenu(unittest.TestCase):
         km.ENTER = 0xFF0D
         km.SPACE = 0x20
 
-    def _make_menu(self) -> MainMenu:
-        batch = MagicMock()
-        group = MagicMock()
-        return MainMenu(batch, group, 1280, 720)
+    def _make_menu(self, bus=None) -> MainMenu:
+        project = Project.load(Path("."))
+        resources = MagicMock()
+        resources.read_json.side_effect = ResourceFiles(project.resources).read_json
+        menu = MainMenu(MagicMock(), MagicMock(), 1280, 720, resources, bus,
+                        layout=project.title_layout, module=project.ui_module)
+        self.addCleanup(menu.hide)
+        return menu
+
+    def _buttons(self, menu):
+        return menu.ui.by_id["actions"].children
+
+    def _selected(self, menu):
+        return -1 if menu.ui.focus is None else self._buttons(menu).index(menu.ui.focus)
+
+    def test_plain_dict_fallback_and_custom_json(self) -> None:
+        plain = MainMenu(MagicMock(), MagicMock(), 1280, 720)
+        plain.show()
+        self.addCleanup(plain.hide)
+        self.assertIsNotNone(plain.ui.by_id["notice"])
+        resources = MagicMock()
+        resources.read_json.return_value = {
+            "type": "Container", "layout": {"type": "Grid", "columns": 2},
+            "children": [
+                {"type": "Button", "props": {"text": "设置"}, "events": {"click": "settings"}},
+                {"type": "Button", "props": {"text": "开始"}, "events": {"click": "new_game"}},
+            ],
+        }
+        bus = MagicMock()
+        custom = MainMenu(MagicMock(), MagicMock(), 1280, 720, resources, bus,
+                          layout="ui/alternative.json")
+        custom.show()
+        self.addCleanup(custom.hide)
+        custom.handle_click(800, 350)
+        bus.emit.assert_called_once_with("menu_select", tag="new_game", index=1)
+        resources.read_json.assert_called_once_with("ui/alternative.json")
 
     def test_show_hide(self) -> None:
         menu = self._make_menu()
         menu.show()
-        self.assertTrue(menu._visible)
+        self.assertTrue(menu.visible)
         menu.hide()
-        self.assertFalse(menu._visible)
+        self.assertFalse(menu.visible)
 
     def test_no_default_focus_on_open_leave_or_return(self) -> None:
         bus = MagicMock()
-        menu = MainMenu(MagicMock(), MagicMock(), 1280, 720, event_bus=bus)
+        menu = self._make_menu(bus)
         for _ in range(2):
             menu.show()
             menu.update(1)
-            self.assertEqual(menu._selected_index, -1)
-            self.assertTrue(all(btn["hover"] == 0 for btn in menu._buttons))
+            self.assertEqual(self._selected(menu), -1)
+            self.assertTrue(all(btn.hover == 0 for btn in self._buttons(menu)))
             menu.handle_key(0xFF0D)
             menu.handle_key(0x20)
             bus.emit.assert_not_called()
             menu.handle_mouse_motion(200, 465)
             menu.update(.5)
-            self.assertEqual(menu._buttons[0]["hover"], 1)
+            self.assertEqual(self._buttons(menu)[0].hover, 1)
             menu.handle_mouse_motion(700, 465)
             menu.update(.5)
-            self.assertEqual(menu._selected_index, -1)
-            self.assertEqual(menu._buttons[0]["hover"], 0)
+            self.assertEqual(self._selected(menu), -1)
+            self.assertEqual(self._buttons(menu)[0].hover, 0)
             menu.handle_key(0xFF54)
-            self.assertEqual(menu._selected_index, 0)
+            self.assertEqual(self._selected(menu), 0)
             menu.hide()
 
     def test_click_selects(self) -> None:
         bus = MagicMock()
-        batch = MagicMock()
-        group = MagicMock()
-        menu = MainMenu(batch, group, 1280, 720, event_bus=bus)
+        menu = self._make_menu(bus)
         menu.show()
         # 点击第一个按钮
-        btn = menu._buttons[0]
-        rect = btn["rect"]
+        btn = self._buttons(menu)[0]
+        rect = btn.bounds
         cx = rect.x + rect.width / 2
-        cy = rect.y + rect.height / 2
+        cy = 720 - (rect.y + rect.height / 2)
         menu.handle_click(cx, cy)
         bus.emit.assert_called_once_with("menu_select", tag="new_game", index=0)
 
@@ -105,48 +138,48 @@ class TestMainMenu(unittest.TestCase):
         menu.show()
 
         # 悬停在第一个按钮
-        btn = menu._buttons[0]
-        rect = btn["rect"]
+        btn = self._buttons(menu)[0]
+        rect = btn.bounds
         cx = rect.x + rect.width / 2
-        cy = rect.y + rect.height / 2
+        cy = 720 - (rect.y + rect.height / 2)
         menu.handle_mouse_motion(cx, cy)
-        self.assertEqual(menu._hover_index, 0)
+        self.assertIs(menu.ui.hover, btn)
 
         # 移开
         menu.handle_mouse_motion(9999, 9999)
-        self.assertEqual(menu._hover_index, -1)
+        self.assertIsNone(menu.ui.hover)
 
     def test_pointer_crossing_gaps_does_not_flash_start(self) -> None:
         bus = MagicMock()
-        menu = MainMenu(MagicMock(), MagicMock(), 1280, 720, event_bus=bus)
+        menu = self._make_menu(bus)
         menu.show()
         menu.update(1)
         for i in (4, 5, 6, 5, 4):
-            r = menu._buttons[i]["rect"]
-            menu.handle_mouse_motion(260, r.y + 20)
+            r = self._buttons(menu)[i].bounds
+            menu.handle_mouse_motion(260, 720 - r.y - 20)
             menu.update(.5)
-            menu.handle_mouse_motion(260, r.y + r.height + 4)
-            menu.handle_click(260, r.y + r.height + 4)
+            menu.handle_mouse_motion(260, 720 - r.y + 4)
+            menu.handle_click(260, 720 - r.y + 4)
             menu.update(.1)
-            self.assertEqual(menu._buttons[0]["hover"], 0)
-            self.assertEqual(menu._buttons[i]["hover"], 1)
+            self.assertEqual(self._buttons(menu)[0].hover, 0)
+            self.assertEqual(self._buttons(menu)[i].hover, 1)
         bus.emit.assert_not_called()
         menu.handle_key(0xFF54)
-        self.assertEqual(menu._selected_index, 5)
+        self.assertEqual(self._selected(menu), 5)
 
     def test_hover_motion_does_not_move_hit_area(self) -> None:
         bus = MagicMock()
-        menu = MainMenu(MagicMock(), MagicMock(), 1280, 720, event_bus=bus)
+        menu = self._make_menu(bus)
         menu.show()
         menu.update(1)
-        rect = menu._buttons[5]["rect"]
+        rect = self._buttons(menu)[5].bounds
         x = rect.x + 2
         for frame in range(40):
-            menu.handle_mouse_motion(x, rect.y + 20 + frame % 2)
+            menu.handle_mouse_motion(x, 720 - rect.y - 20 + frame % 2)
             menu.update(1 / 60)
-            self.assertEqual(menu._hover_index, 5)
-        self.assertGreater(rect.x, x)
-        menu.handle_click(x, rect.y + 20)
+            self.assertIs(menu.ui.hover, menu.ui.by_id["settings"])
+        self.assertGreater(next(iter(menu.ui.by_id["settings"].draw())).rect.x, x)
+        menu.handle_click(x, 720 - rect.y - 20)
         bus.emit.assert_called_once_with("menu_select", tag="settings", index=5)
 
     def test_key_navigation(self) -> None:
@@ -155,19 +188,19 @@ class TestMainMenu(unittest.TestCase):
 
         # 按上（不应小于 0）
         menu.handle_key(0xFF52)  # UP
-        self.assertEqual(menu._selected_index, 0)
+        self.assertEqual(self._selected(menu), 0)
 
         # 按下
         menu.handle_key(0xFF54)  # DOWN
-        self.assertEqual(menu._selected_index, 1)
+        self.assertEqual(self._selected(menu), 1)
 
         # 再按下
         menu.handle_key(0xFF54)  # DOWN
-        self.assertEqual(menu._selected_index, 2)
+        self.assertEqual(self._selected(menu), 2)
 
         # 按上
         menu.handle_key(0xFF52)  # UP
-        self.assertEqual(menu._selected_index, 1)
+        self.assertEqual(self._selected(menu), 1)
 
     def test_key_select_last_item(self) -> None:
         menu = self._make_menu()
@@ -176,12 +209,11 @@ class TestMainMenu(unittest.TestCase):
         # 一直按到末尾
         for _ in range(10):
             menu.handle_key(0xFF54)  # DOWN
-        self.assertEqual(menu._selected_index, 6)  # 共 7 项 (0-6)
+        self.assertEqual(self._selected(menu), 6)  # 共 7 项 (0-6)
 
     def test_overlay_opacity(self) -> None:
         menu = self._make_menu()
         menu.show()
         menu.set_overlay_opacity(0.5)
-        # 不应崩溃
-        if menu._overlay is not None:
-            self.assertEqual(menu._overlay.opacity, 127)
+        mist = next(node for node in menu.ui.nodes if "opacity" in node.bindings)
+        self.assertEqual(next(iter(mist.draw())).opacity, 127)

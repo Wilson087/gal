@@ -18,6 +18,7 @@ art = ["images"]
 
 - 入口相对 `resources/scripts/`。标题背景按 `game.backgrounds` 列出的顺序尝试，路径相对 `resources/`。菜单音效 `game.menu_sound` 相对 `resources/se/`。
 - `[packages]` 左侧填写包名，不带后缀。右侧逐项指定 `resources/` 内的文件或目录。目录递归收集普通文件，空目录不打包。路径直接写入 ZIP，例如 `images/海边.png`，没有额外的 `resources/` 前缀。
+- 当前项目将 `resources/ui/` 的布局和样式放入 game 包，`components/spring.py` 作为项目代码保留在包外。
 - 当前项目仅收录共通线剧本，原型脚本 `title.ws`、`prologue.ws` 不在计划内。角色和 CG 素材按图片目录收录。添加个人线时可单独增加 `route_sora = ["scripts/routes/sora.ws", "extras/sora"]`，并将与其他包重叠的目录改为更具体的范围。
 - 一次构建的不同包不允许重复收录同一路径。要生成更新包，可另建项目目录，按基础包中的相对路径放置要替换的文件。运行时加载顺序、覆盖和版本兼容尚未实现。
 

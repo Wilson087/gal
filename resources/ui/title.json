@@ -1,0 +1,76 @@
+{
+  "styles": {
+    "menu": {
+      "background": "#FFFFFF",
+      "foreground": "#314667",
+      "highlight": "#E45285",
+      "size": 15,
+      "shift": 15
+    }
+  },
+  "root": {
+    "type": "Container",
+    "id": "title",
+    "layout": {"type": "Absolute"},
+    "children": [
+      {"type": "Image", "props": {"src": {"bind": "backgrounds"}}},
+      {"type": "Mist", "style": {"width": "28%"}, "props": {"opacity": {"bind": "overlay"}}},
+      {"type": "Petals", "props": {"count": 23}},
+      {
+        "type": "Logo",
+        "style": {"width": "40%", "height": 210},
+        "props": {"title": {"bind": "title"}, "subtitle": {"bind": "subtitle"}}
+      },
+      {
+        "type": "Container",
+        "id": "actions",
+        "style": {"x": 101, "y": 229, "width": 316, "height": 388},
+        "props": {"keep_focus": true},
+        "layout": {"type": "MenuColumn", "gap": 11, "reserve": 15},
+        "children": [
+          {
+            "type": "MenuButton", "id": "start", "style": "menu",
+            "props": {"text": "开始游戏", "english": "START", "icon": "\ue768"},
+            "events": {"click": "new_game"}
+          },
+          {
+            "type": "MenuButton", "id": "load", "style": "menu",
+            "props": {"text": "读取存档", "english": "LOAD", "icon": "\ue8e5"},
+            "events": {"click": "load_game"}
+          },
+          {
+            "type": "MenuButton", "id": "gallery", "style": "menu",
+            "props": {"text": "CG 画廊", "english": "GALLERY", "icon": "\ueb9f"},
+            "events": {"click": "cg_gallery"}
+          },
+          {
+            "type": "MenuButton", "id": "music", "style": "menu",
+            "props": {"text": "音乐欣赏", "english": "MUSIC", "icon": "\ue8d6"},
+            "events": {"click": "music_room"}
+          },
+          {
+            "type": "MenuButton", "id": "characters", "style": "menu",
+            "props": {"text": "立绘鉴赏", "english": "CHARACTER", "icon": "\ue77b"},
+            "events": {"click": "character_viewer"}
+          },
+          {
+            "type": "MenuButton", "id": "settings", "style": "menu",
+            "props": {"text": "设置", "english": "CONFIG", "icon": "\ue713"},
+            "events": {"click": "settings"}
+          },
+          {
+            "type": "MenuButton", "id": "quit", "style": "menu",
+            "props": {"text": "退出游戏", "english": "EXIT", "icon": "\ue7e8"},
+            "events": {"click": "quit"}
+          }
+        ]
+      },
+      {
+        "type": "Label", "id": "notice",
+        "style": {"y": 673, "width": "40%", "height": 20, "size": 10, "font": "Segoe UI"},
+        "props": {"text": "Visual Novel Engine   /   v2.5"}
+      },
+      {"type": "FadeIn", "props": {"duration": 0.65}}
+    ]
+  }
+}

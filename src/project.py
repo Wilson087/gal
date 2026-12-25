@@ -25,6 +25,8 @@ class Project:
     preview_speaker: str
     preview_text: str
     packages: dict[str, tuple[str, ...]]
+    title_layout: str | None = None
+    ui_module: Path | None = None
 
     @property
     def resources(self) -> Path:
@@ -50,6 +52,18 @@ class Project:
                 raise ValueError(f"{key} 必须是路径列表")
             return tuple(relative_name(p) for p in values)
 
+        ui = data.get("ui", {})
+        if not isinstance(ui, dict) or set(ui) - {"title", "module"}:
+            raise ValueError("[ui] 只支持 title 和 module")
+        if not all(isinstance(v, str) for v in ui.values()):
+            raise ValueError("[ui] 的值必须是路径字符串")
+        module = None
+        root = file.resolve().parent
+        if "module" in ui:
+            module = (root / relative_name(ui["module"])).resolve()
+            if (module.suffix != ".py" or not module.is_relative_to(root)
+                    or module.is_relative_to((root / "resources").resolve())):
+                raise ValueError("ui.module 必须是项目内、资源目录外的 Python 文件")
         packages = data.get("packages", {})
         if not isinstance(packages, dict):
             raise ValueError("[packages] 必须是包名与路径列表的映射")
@@ -57,7 +71,8 @@ class Project:
         if not title:
             raise ValueError("game.title 不能为空")
         return cls(
-            root=file.resolve().parent,
+            root=root, ui_module=module,
+            title_layout=relative_name(ui["title"]) if "title" in ui else None,
             title=title, subtitle=text("subtitle"),
             entry=relative_name(text("entry", "common.ws")),
             backgrounds=paths("game.backgrounds", game.get("backgrounds", ["images/bg/title.png"])),

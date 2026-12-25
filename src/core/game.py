@@ -229,6 +229,8 @@ class Game:
         # ── 主菜单 ───────────────────────────────────────
         self.main_menu: MainMenu = MainMenu(
             story_title=self.config.story_title, subtitle=self.config.story_subtitle,
+            backgrounds=self.config.title_backgrounds, layout=self.config.title_layout,
+            module=self.config.ui_module,
             batch=self.layers.batch,
             ui_group=self.layers.get_group(Layer.UI),
             width=self.config.width,
@@ -685,6 +687,13 @@ class Game:
             return
         if self.main_menu is not None:
             self.main_menu.hide()
+        # 鉴赏页的半透明底板使用项目背景，不依赖已经卸载的标题组件。
+        if self.state == GameState.TITLE and target != GameState.CHARACTER_VIEWER:
+            for path in self.config.title_backgrounds:
+                image = self.resource_manager.get_image(path)
+                if image is not None:
+                    self.layers.set_background(image)
+                    break
         self.state = target
         if target == GameState.CG_GALLERY and self.cg_gallery is not None:
             self.cg_gallery.show()
@@ -705,6 +714,7 @@ class Game:
         prev = self._prev_state if self._prev_state is not None else GameState.TITLE
         self.state = prev
         if self._state == GameState.TITLE:
+            self.layers.clear_all()
             self._show_main_menu()
 
     def _hide_all_galleries(self) -> None:
@@ -739,12 +749,6 @@ class Game:
         """显示主菜单：加载标题背景 + 显示按钮。"""
         if self.main_menu is None or self.resource_manager is None or self.layers is None:
             return
-        # 加载标题背景
-        for path in self.config.title_backgrounds:
-            img = self.resource_manager.get_image(path)
-            if img is not None:
-                self.layers.set_background(img)
-                break
         self.main_menu.show()
         logger.info("主菜单已显示")
 
@@ -927,6 +931,7 @@ class Game:
     def shutdown(self) -> None:
         """释放所有子系统资源。"""
         logger.info("引擎关闭中...")
+        self.main_menu.hide()
         if self.audio is not None:
             self.audio.shutdown()
         if self.ui_manager.settings.visible:

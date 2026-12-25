@@ -41,6 +41,19 @@ class TestPacker(unittest.TestCase):
         self.assertEqual(Path(cfg.save_path), self.root / "saves")
         self.assertEqual(self.project, Project.load(self.root))
 
+    def test_ui_extension_stays_outside_assets(self):
+        file = self.root / "game.toml"
+        project = file.read_text(encoding="utf8")
+        for module in ("../other.py", "resources/unsafe.py", "not_python.json"):
+            file.write_text(project + f'\n[ui]\nmodule="{module}"\n', encoding="utf8")
+            with self.assertRaises(ValueError):
+                Project.load(file)
+        file.write_text(project + '\n[ui]\ntitle="ui/title.json"\nmodule="components/main.py"\n',
+                        encoding="utf8")
+        cfg = AppConfig.from_project(Project.load(self.root))
+        self.assertEqual(cfg.title_layout, "ui/title.json")
+        self.assertEqual(cfg.ui_module, self.root / "components" / "main.py")
+
     def test_roundtrip_and_empty_file(self):
         groups = plan(self.project)
         self.assertFalse(self.output.exists())
