@@ -85,6 +85,8 @@ class Container(Component):
     layout_pending = False
 
     def child_clip(self, child: Component) -> Rect | None:
+        if self.clip_children:
+            return self.bounds if self.clip is None else self.clip.intersect(self.bounds)
         return self.clip
 
     def arrange(self) -> list[tuple[Component, Rect]]:
@@ -92,10 +94,11 @@ class Container(Component):
         regions = self.layout.calculate(self.bounds, [c.box for c in children])
         return list(zip(children, regions, strict=True))
 
-    def __init__(self, *, layout: Layout | None = None, keep_focus: bool = False) -> None:
+    def __init__(self, *, layout: Layout | None = None, keep_focus: bool = False, clip_children: bool = False) -> None:
         super().__init__()
         self.layout = layout or Absolute()
         self.keep_focus = keep_focus
+        self.clip_children = clip_children
         self.children: list[Component] = []
 
     def populate(self, build: Callable[[Mapping[str, object], Mapping[str, object]], Component]) -> None:
@@ -210,23 +213,104 @@ class Button(Container):
     focusable = True
 
     def __init__(self, text: str = "", background: str = "#FFFFFF", foreground: str = "#314667",
-                 highlight: str = "#E45285", radius: float = 0, size: float = 15, bold: bool = False):
+                 highlight: str = "#E45285", radius: float = 0, size: float = 15, bold: bool = False, selected: bool = False):
         super().__init__()
         if not isinstance(text, str):
             raise ValueError("text 必须为字符串")
         self.text, self.size, self.radius = text, size, radius
+        self.selected = selected
         self.bold = bold
         self.background, self.foreground, self.highlight = map(color, (background, foreground, highlight))
 
     def on_binding(self, prop: str, value: object) -> None:
+        if prop == "selected" and isinstance(value, bool):
+            self.selected = value
         if prop == "text" and isinstance(value, str):
             self.text = value
             self.dirty = True
 
     def draw(self) -> Iterable[Primitive]:
         b = self.bounds
-        yield Fill(b, self.highlight if self.focused else self.background, self.radius,
+        yield Fill(b, self.highlight if self.focused or self.selected else self.background, self.radius,
                    255 if self.enabled else 125)
         if self.text:
             yield Text(self.text, b.x+b.width/2, b.y+b.height/2,
-                       (255, 255, 255) if self.focused else self.foreground, self.size, bold=self.bold)
+                       (255, 255, 255) if self.focused or self.selected else self.foreground, self.size, bold=self.bold)
+
+
+class ImageButton(Button):
+    """缩略图与标题共用命中区域，空路径不访问图片资源。"""
+
+    def __init__(self, text: str, src: str, background: str = "#EAF5F7",
+                 highlight: str = "#FFE1EA", size: float = 14):
+        super().__init__(text, background=background, highlight=highlight, size=size)
+        self.src = src
+
+    def on_binding(self, prop: str, value: object) -> None:
+        if prop == "src" and isinstance(value, str):
+            self.src = value
+        else:
+            super().on_binding(prop, value)
+
+    def draw(self) -> Iterable[Primitive]:
+        b = self.bounds
+        yield Fill(Rect(b.x, b.y+5, b.width, b.height-10),
+                   self.highlight if self.focused else self.background, 18)
+        if self.src:
+            yield Picture(Rect(b.x+12, b.y+17, b.width-24, b.height-75), (self.src,), "contain")
+        else:
+            yield Text("◇", b.x+b.width/2, b.y+b.height/2-16, (146, 189, 201), 38)
+        yield Text(self.text, b.x+b.width/2, b.y+b.height-32, self.foreground, self.size, bold=True)
+
+
+class ImageViewer(Image):
+    """缩放和平移仅影响图像，外层容器负责裁剪。"""
+    draggable = True
+
+    def __init__(self, src: str, fade: float = 0):
+        self.fade = fade
+        self.aspect = 0.
+        self.reset()
+        super().__init__(src, "contain")
+
+    def reset(self) -> None:
+        self.zoom = 1.
+        self.dx = self.dy = 0.
+        self.dirty = True
+
+    def on_binding(self, prop: str, value: object) -> None:
+        super().on_binding(prop, value)
+        if prop == "src":
+            self.age = 0.
+            self.reset()
+
+    def update(self, dt: float) -> None:
+        if self.age < self.fade:
+            self.age += dt
+            self.dirty = True
+
+    def handle_event(self, event: UIEvent) -> bool:
+        if event.kind == "scroll" and isinstance(event.value, (float, int)):
+            self.zoom = min(4., max(1., self.zoom+event.value*.2))
+        elif event.kind in ("press", "drag") and event.x is not None and event.y is not None:
+            if event.kind == "press":
+                self._origin = (event.x-self.dx, event.y-self.dy)
+            self.dx, self.dy = event.x-self._origin[0], event.y-self._origin[1]
+        else:
+            return super().handle_event(event)
+        b = self.bounds
+        w = min(b.width, b.height*self.aspect) if self.aspect else b.width
+        h = w/self.aspect if self.aspect else b.height
+        x = max(0., (w*self.zoom-b.width)/2)
+        y = max(0., (h*self.zoom-b.height)/2)
+        self.dx, self.dy = max(-x, min(x, self.dx)), max(-y, min(y, self.dy))
+        self.dirty = True
+        return True
+
+    def draw(self) -> Iterable[Primitive]:
+        if not self.paths[0]:
+            return
+        b = self.bounds
+        w, h = b.width*self.zoom, b.height*self.zoom
+        yield Picture(Rect(b.x+(b.width-w)/2+self.dx, b.y+(b.height-h)/2+self.dy, w, h),
+                      self.paths, self.fit, round(255*min(1., self.age/self.fade)) if self.fade else 255)

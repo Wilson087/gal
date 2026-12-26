@@ -114,10 +114,22 @@ class PygletRenderer:
                                               y=y+(b.height-image.height*scale)/2,
                                               batch=self.batch, group=group)
                 sprite.scale = scale
+                sprite.opacity = desc.opacity
                 return sprite
         return None
 
     def _update(self, obj: Drawable, old: Primitive, new: Primitive) -> bool:
+        if isinstance(old, Picture) and isinstance(new, Picture) and old.paths == new.paths:
+            if not isinstance(obj, pyglet.sprite.Sprite):
+                return False
+            b, image = new.rect, obj.image
+            if isinstance(image, pyglet.image.Animation):
+                return False
+            obj.scale = (max if new.fit == "cover" else min)(b.width/image.width, b.height/image.height)
+            obj.x = b.x+(b.width-image.width*obj.scale)/2
+            obj.y = self.height-b.y-(b.height+image.height*obj.scale)/2
+            obj.opacity = new.opacity
+            return True
         if isinstance(old, Polygon) and isinstance(new, Polygon) and old.points == new.points:
             obj.color = new.color
             return True

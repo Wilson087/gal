@@ -118,3 +118,17 @@ class Grid(Layout):
         dy = (bounds.height + self.gap) / rows
         return [Rect(bounds.x + i % self.columns * dx, bounds.y + i // self.columns * dy,
                      dx - self.gap, dy - self.gap) for i in range(len(children))]
+
+
+class AspectRatio(Layout):
+    """在父区域中居中放入指定比例的内容。"""
+
+    def __init__(self, ratio: float = 16/9):
+        if not isfinite(ratio) or ratio <= 0:
+            raise ValueError("宽高比必须为正数")
+        self.ratio = ratio
+
+    def calculate(self, bounds: Rect, children: Sequence[Box]) -> list[Rect]:
+        w = min(bounds.width, bounds.height*self.ratio)
+        h = w/self.ratio
+        return [Rect(bounds.x+(bounds.width-w)/2, bounds.y+(bounds.height-h)/2, w, h)] * len(children)

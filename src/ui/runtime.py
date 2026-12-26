@@ -7,11 +7,11 @@ from pathlib import Path
 import runpy
 from typing import Protocol
 
-from .component import Button, Component, Container, Image, Label, Panel, Repeater, UIEvent
+from .component import Button, Component, Container, Image, ImageButton, ImageViewer, Label, Panel, Repeater, UIEvent
 from .controls import Slider, Toggle
-from .layout import Absolute, Box, Grid, Horizontal, Layout, Rect, Stack, Vertical
+from .layout import Absolute, AspectRatio, Box, Grid, Horizontal, Layout, Rect, Stack, Vertical
 from .render import Renderer
-from .scroll import ScrollBar, ScrollView, VirtualList
+from .scroll import ScrollBar, ScrollView, VirtualGrid, VirtualList
 
 
 def load_extension(module: Path | None) -> Callable[[UIRuntime], None] | None:
@@ -57,10 +57,10 @@ class UIRuntime:
         self.components = Registry[type[Component]]()
         self.layouts = Registry[type[Layout]]()
         self.actions = Registry[Callable[[UIEvent], None]]()
-        for kind in (Container, Panel, Button, Label, Image, Slider, Toggle, Repeater,
-                     ScrollView, ScrollBar, VirtualList):
+        for kind in (Container, Panel, Button, Label, Image, ImageButton, ImageViewer, Slider, Toggle, Repeater,
+                     ScrollView, ScrollBar, VirtualGrid, VirtualList):
             self.components.register(kind.__name__, kind)
-        for layout in (Absolute, Stack, Horizontal, Vertical, Grid):
+        for layout in (Absolute, AspectRatio, Stack, Horizontal, Vertical, Grid):
             self.layouts.register(layout.__name__, layout)
         self._bounds = Rect(0, 0, 0, 0)
         self.nodes: list[Component] = []

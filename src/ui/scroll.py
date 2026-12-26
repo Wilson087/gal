@@ -133,6 +133,9 @@ type Builder = Callable[[Mapping[str, object], Mapping[str, object]], Component]
 class VirtualList(ScrollView):
     """用累计高度二分定位首行，按需生成一屏组件，滚动时重新绑定行数据。"""
 
+    columns = 1
+    gap = 0.
+
     def __init__(self, items: list[dict[str, object]], template: dict[str, object],
                  row_height: float = 72, height_key: str = "", step: float = 48,
                  start_at_end: bool = False):
@@ -142,13 +145,14 @@ class VirtualList(ScrollView):
         self.items, self.template = items, template
         self._height_key = height_key
         self._starts = [0.]
-        for row in items:
+        for i, row in enumerate(items):
             if not isinstance(row, dict):
                 raise ValueError("每一行必须是字典")
             h = row.get(height_key, row_height) if height_key else row_height
             if not isinstance(h, (int, float)) or not isfinite(h) or h <= 0:
                 raise ValueError("行高必须为有限正数")
-            self._starts.append(self._starts[-1]+h)
+            if i % self.columns == 0:
+                self._starts.append(self._starts[-1]+h)
         self.first = 0
         self.rows: list[Component] = []
         self._indices: list[int] = []
@@ -181,7 +185,8 @@ class VirtualList(ScrollView):
         """让指定行进入可见区域，已经可见时保持滚动位置。"""
         if not 0 <= index < len(self.items):
             raise IndexError(index)
-        top, bottom = self._starts[index:index+2]
+        line = index // self.columns
+        top, bottom = self._starts[line:line+2]
         if top < self.offset:
             self.scroll_to(top)
         elif bottom > self.offset+self.viewport.height:
@@ -199,7 +204,9 @@ class VirtualList(ScrollView):
         self._extent(self._starts[-1])
         first = max(0, bisect_right(self._starts, self.offset)-1)
         end = bisect_left(self._starts, self.offset+b.height)
-        capacity = min(len(self.items), end) - first
+        first *= self.columns
+        capacity = min(len(self.items), end*self.columns) - first
+        width = max(0., (b.width+self.gap)/self.columns-self.gap)
         if self._build is None:
             raise ValueError("VirtualList 需要通过 populate 提供行构建器")
         while len(self.rows) < capacity:
@@ -215,7 +222,20 @@ class VirtualList(ScrollView):
             if index != self._indices[pos]:
                 self._bind(row, self.items[index])
                 self._indices[pos] = index
-            y = b.y+self._starts[index]-self.offset
-            regions.append((row, Rect(b.x, y, b.width, self._starts[index+1]-self._starts[index])))
+            line, col = divmod(index, self.columns)
+            y = b.y+self._starts[line]-self.offset
+            regions.append((row, Rect(b.x+col*(width+self.gap), y, width,
+                                      self._starts[line+1]-self._starts[line])))
         self.first = first
         return regions
+
+
+class VirtualGrid(VirtualList):
+    """按行回收等高格子，事件索引仍对应一维数据。"""
+
+    def __init__(self, items: list[dict[str, object]], template: dict[str, object],
+                 columns: int = 3, row_height: float = 240, gap: float = 16, step: float = 80):
+        if type(columns) is not int or columns < 1 or gap < 0 or not isfinite(gap):
+            raise ValueError("网格列数必须为正整数，列间距不能为负")
+        self.columns, self.gap = columns, gap
+        super().__init__(items, template, row_height, step=step)

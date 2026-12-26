@@ -121,3 +121,24 @@ def test_virtual_list_updates_visible_and_recycled_rows():
     assert tree.first == 0 and tree.rows[0].text == "暂停"
     with pytest.raises(ValueError):
         tree.update_row(0, height=33)
+
+
+def test_virtual_grid_reuses_cells_and_excludes_tail_padding():
+    ui = UIRuntime(MemoryRenderer())
+    grid = ui.build({"type": "VirtualGrid", "props": {
+        "columns": 3, "gap": 10, "row_height": 100,
+        "items": [{"src": f"{i}.png", "title": str(i)} for i in range(1000)],
+        "template": {"type": "ImageButton", "props": {"text": {"bind": "title"}, "src": {"bind": "src"}}}
+    }})
+    ui.show(grid, Rect(0, 0, 620, 200))
+    assert len(grid.rows) == 6
+    assert grid.rows[2].bounds == Rect(420, 0, 200, 100)
+    grid.reveal(999)
+    ui.update(0)
+    assert grid.first == 996 and grid.index_of(grid.rows[3]) == 999
+    assert grid.rows[3].src == "999.png"
+    ui.motion(340, 160)
+    assert ui.focus is None
+    grid.scroll_to(50)
+    ui.update(0)
+    assert len(grid.rows) == 9 and grid.rows[8].src == "8.png"

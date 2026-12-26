@@ -51,6 +51,7 @@ class Picture:
     rect: Rect
     paths: tuple[str, ...]
     fit: str = "cover"
+    opacity: int = 255
 
 
 @dataclass(frozen=True, slots=True)
