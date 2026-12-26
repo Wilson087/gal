@@ -1,6 +1,6 @@
 # 用 JSON 和 Python 编写游戏界面
 
-《春日来信》在 [game.toml](../game.toml) 中声明了[标题布局](../resources/ui/title.json)、[设置布局](../resources/ui/settings.json)、[存读档列表](../resources/ui/slots.json)、[确认弹窗](../resources/ui/confirm.json) 和一个 [项目扩展](../components/spring.py)。其他项目可以省略整个 `[ui]`，使用引擎提供的字典菜单，也可以只提供 JSON。
+《春日来信》在 [game.toml](../game.toml) 中声明了[标题布局](../resources/ui/title.json)、[设置布局](../resources/ui/settings.json)、[存读档列表](../resources/ui/slots.json)、[确认弹窗](../resources/ui/confirm.json)、[剧情对话框](../resources/ui/dialogue.json)、[剧情选项](../resources/ui/choices.json) 和一个 [项目扩展](../components/spring.py)。其他项目可以省略整个 `[ui]`，使用引擎提供的字典菜单，也可以只提供 JSON。
 
 ```toml
 [ui]
@@ -8,10 +8,12 @@ title = "ui/title.json"
 settings = "ui/settings.json"
 slots = "ui/slots.json"
 confirm = "ui/confirm.json"
+dialogue = "ui/dialogue.json"
+choices = "ui/choices.json"
 module = "components/spring.py"
 ```
 
-四个布局文件的路径均相对项目的 `resources/`，由资源管理器读取。`module` 相对项目根目录，必须是资源目录外的 Python 文件。**只运行可信项目**。启动项目会执行指定模块的顶层 Python 代码及其 `register(ui)`，具有游戏进程的权限。仅预览或构建 WPK 不会导入扩展。JSON 不能指定要导入的 Python 文件或执行代码字符串。
+各布局文件的路径均相对项目的 `resources/`，由资源管理器读取。`module` 相对项目根目录，必须是资源目录外的 Python 文件。**只运行可信项目**。启动项目会执行指定模块的顶层 Python 代码及其 `register(ui)`，具有游戏进程的权限。仅预览或构建 WPK 不会导入扩展。JSON 不能指定要导入的 Python 文件或执行代码字符串。
 
 ## 一份只使用内置组件的布局
 
@@ -50,10 +52,10 @@ module = "components/spring.py"
 - 可直接写一个根组件，也可使用 `styles` 和 `root`。只有容器可以指定 `layout` 和 `children`。按钮也是容器，可组合图像和文字。
 - `style` 可写字典或同一文档内的样式名。`extends` 只做浅合并。四个布局属性为 `x`、`y`、`width` 和 `height`，默认分别是 0、0、100%、100%。其余样式传给组件构造函数，`props` 中的同名字段优先。
 - 左上角为原点，向右、向下为正。尺寸支持数字逻辑像素和相对于父区域的百分比。第一版不做自动测量、裁剪或 CSS 级联；横向和纵向排列请显式提供子项宽度或高度。
-- 内置组件有 `Container`、`Panel`、`Label`、`Image`、`Button`、`Slider` 和 `Toggle`。图片的 `src` 可为资源路径或候选路径数组，`fit` 支持 `cover` 和 `contain`。
+- 内置组件有 `Container`、`Repeater`、`Panel`、`Label`、`Image`、`Button`、`Slider` 和 `Toggle`。图片的 `src` 可为资源路径或候选路径数组，`fit` 支持 `cover` 和 `contain`。
 - 内置布局有 `Absolute`（默认）、`Vertical`、`Horizontal`、`Grid` 和 `Stack`。网格按 `columns` 等分，叠放铺满容器。后绘制的可交互组件优先命中。
 - 标题页提供 `title`、`subtitle`、`backgrounds`、`overlay` 四个绑定值。可用动作有 `new_game`、`load_game`、`cg_gallery`、`music_room`、`character_viewer`、`settings`、`quit`。提供 `id="notice"` 的 Label 可接收引擎短提示。
-- 项目扩展文件在窗口初始化时执行一次。标题页和设置页各有一个运行实例，存读档与弹窗共用第三个实例。配置了项目布局的实例会各自调用一次 `register(ui)`。避免在注册回调中执行一次性的全局副作用。重新进入页面时会重新读取 JSON。编辑 Python 扩展后需重启。
+- 项目扩展文件在窗口初始化时执行一次。标题页、设置页、剧情对话框和剧情选项各有一个运行实例，存读档与弹窗共用一个实例。配置了项目布局的实例会各自调用一次 `register(ui)`。避免在注册回调中执行一次性的全局副作用。重新进入页面时会重新读取 JSON。编辑 Python 扩展后需重启。
 - `Panel` 的 `opacity` 控制自身底色的不透明度，范围为 0 到 255，不影响子组件。节点的 `visible` 和 `enabled` 支持布尔值或 `{"bind": "名称"}`。通过 `set_value` 改变这两个标志时，运行时重新布局并更新可交互区域。
 
 ## 设置分页
@@ -108,6 +110,48 @@ module = "components/spring.py"
 
 取消或关闭用 `back`，确认用 `accept`。建议把取消按钮排在确认按钮之前，让第一次 Tab 选中取消。仅悬停时直接按回车会取消。覆盖、读取和删除普通存档时，若文件在确认期间被替换，操作会中止并刷新原页。
 
+## 剧情对话框
+
+`[ui].dialogue` 指向 [dialogue.json](../resources/ui/dialogue.json)。首次显示时挂载组件，连续对白复用这棵树。隐藏再恢复会重新读取布局，保留阅读进度。缺省布局见 [dialogue_default.py](../src/graphics/dialogue_default.py)。
+
+| 绑定 | 含义 |
+| --- | --- |
+| `speaker` | 说话人，空姓名显示旁白 |
+| `text` | 当前页已经打出的文字 |
+| `font`、`size` | 引擎传入的字体和字号，可以用项目样式覆盖 |
+| `finished` | 当前页是否显示完毕，供 `AdvanceMark` 显示继续提示 |
+| `opacity` | 对话框底色的不透明度，整数 0 到 255，包含淡入和设置值 |
+| `auto` | 是否自动阅读，可绑定 `ToolButton.active` |
+
+- 正文使用 `id="body"` 的 `DialogueText`。按组件宽度与字号估算全角字符容量，`lines` 默认每页两行。页内使用实际字体按字符折行。修改字号或行数后，需要给正文和工具栏预留足够高度。普通 `Label` 可设 `wrap: true` 从上边缘换行，不自动分页。
+- 加长台词跨页时，点击先补完本页，再翻到下一页。最后一页读完才推进剧本。回看和存档保留完整原句，存档检查点仍以整句为单位。
+- 工具栏动作有 `save`、`load`、`auto`、`history`、`settings`、`hide`。坐标由布局决定。点击先交给选项，再检查工具栏，两者都未消费且没有分支等待时才推进正文。
+
+## 剧情选项与重复模板
+
+`[ui].choices` 指向 [choices.json](../resources/ui/choices.json)。`Repeater` 是内置容器，按 `items` 中的字典顺序重复构建独立的 `template` 组件文档，不能同时写 `children`。模板内可使用自己的 `styles` 和 `root`，请避免重复的固定 ID。行数发生变化时重新构建组件树。线性布局的 `center: true` 沿排列方向居中。
+
+下面是使用普通按钮的最小选项布局。
+
+```json
+{
+  "type": "Repeater",
+  "style": {"x": "25%", "width": "50%"},
+  "layout": {"type": "Vertical", "center": true, "gap": 14},
+  "props": {
+    "items": {"bind": "choices"},
+    "template": {
+      "type": "Button",
+      "style": {"height": 54, "radius": 20},
+      "props": {"text": {"bind": "text"}},
+      "events": {"click": "select"}
+    }
+  }
+}
+```
+
+每条选项包含 `index`（从 0 开始）、`text`、`font` 和 `size`。内置的 `ChoiceButton` 使用 `index` 错开入场时间，悬停动画不改变命中区域。选择动作 `select` 通过 `Repeater.index_of(event.target)` 找到对应的脚本选项，关闭界面后回传原索引和 tag。按键确认时如果没有焦点，第一次只会聚焦首项。鼠标可直接点击。
+
 ## 自定义组件和布局
 
 项目模块使用启动器提供的 `ui` 包。注册表属于当前运行实例。以下代码可以作为一个独立的扩展示例。
@@ -135,7 +179,7 @@ def register(ui: UIRuntime) -> None:
     ui.actions.register("demo.log", lambda event: print(event.target.id))
 ```
 
-用 `{"type":"Stepped"}` 替换容器的布局声明，子项设置为 `{"type":"RoundButton","props":{"text":"出发"},"events":{"click":"new_game"}}`。复杂组件可覆盖类方法 `from_dict(props)` 做转换或校验。Python 字典还可以直接传入组件类、布局类及事件函数。
+用 `{"type":"Stepped"}` 替换容器的布局声明，子项设置为 `{"type":"RoundButton","props":{"text":"出发"},"events":{"click":"new_game"}}`。复杂组件可覆盖类方法 `from_dict(props)` 做转换或校验。容器还可以实现 `populate(self, build)`，在静态子节点构建完成后、挂载前通过 `self.add(build(模板字典, 绑定字典))` 追加动态子树。内置 `Repeater` 使用相同的接口。Python 字典还可以直接传入组件类、布局类及事件函数。
 
 ## 生命周期和绘制
 

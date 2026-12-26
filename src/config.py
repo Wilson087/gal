@@ -68,6 +68,8 @@ class AppConfig:
     settings_layout: str | None = None
     slots_layout: str | None = None
     confirm_layout: str | None = None
+    dialogue_layout: str | None = None
+    choices_layout: str | None = None
     ui_module: Path | None = None
 
     @classmethod
@@ -80,5 +82,6 @@ class AppConfig:
             preview_text=project.preview_text,
             title_layout=project.title_layout, settings_layout=project.settings_layout,
             slots_layout=project.slots_layout, confirm_layout=project.confirm_layout,
+            dialogue_layout=project.dialogue_layout, choices_layout=project.choices_layout,
             ui_module=project.ui_module,
         )

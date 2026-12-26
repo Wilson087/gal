@@ -1,0 +1,14 @@
+{
+  "type": "Repeater", "id": "choices",
+  "style": {"x": "25%", "width": "50%"},
+  "layout": {"type": "Vertical", "gap": 14, "center": true},
+  "props": {
+    "items": {"bind": "choices"},
+    "template": {
+      "type": "ChoiceButton",
+      "style": {"height": 54, "radius": 27, "size": 19, "background": "#FFFDFC", "foreground": "#314667", "highlight": "#E45285"},
+      "props": {"index": {"bind": "index"}, "text": {"bind": "text"}, "font": {"bind": "font"}},
+      "events": {"click": "select"}
+    }
+  }
+}

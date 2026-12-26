@@ -1,7 +1,7 @@
 """
 UI Module — 对话框 / 选项菜单 / 对话回看 / 设置面板
 ====================================================
-所有 UI 元素使用 pyglet 基础图形（Rectangle + Label），
+剧情与设置通过 UIRuntime 组织组件，回看仍使用 pyglet 控件，
 通过依赖注入获取 Batch、Group、EventBus 等资源。
 
 百分比定位 + 状态机驱动，交互逻辑与绘制分离，便于测试。
@@ -25,9 +25,9 @@ UI Module — 对话框 / 选项菜单 / 对话回看 / 设置面板
 from __future__ import annotations
 
 import logging
-from math import sin
+from .dialogue import ChoiceMenu as ChoiceMenu, DialogBox as DialogBox
 from .typography import label as make_label
-from .spring import INK, MUTED, SEA, PINK, PAPER, WHITE, enter, approach, tint
+from .spring import INK, SEA, PINK, PAPER, WHITE
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -115,461 +115,6 @@ class UIElement(ABC):
 
     @abstractmethod
     def draw(self) -> None: ...
-
-
-# ── DialogBox ─────────────────────────────────────────────────
-
-
-class DialogBox(UIElement):
-    """底部对话框 — 打字机效果 + 点击继续。
-
-    职责：
-    - 显示说话人姓名和逐字符出现的文本
-    - 打字完成时闪烁点击指示器
-    - 点击：未完成→立即完成，已完成→emit DIALOGUE_NEXT
-    - 自动保存对话历史（供 BacklogViewer 回看）
-    """
-
-    def __init__(
-        self,
-        batch: Batch,
-        ui_group: Group,
-        width: int,
-        height: int,
-        font_name: str | None = None,
-        font_size: int = 22,
-        chars_per_second: float = 60.0,
-        event_bus: EventBus | None = None,
-    ) -> None:
-        super().__init__()
-        self._batch = batch
-        self._group = ui_group
-        self._width = width
-        self._height = height
-        self._font_name = font_name
-        self._font_size = font_size
-        self._chars_per_second = chars_per_second
-        self._event_bus = event_bus
-
-        # pyglet 对象（hide 时 delete，show_text 时重建）
-        self._box: pyglet.shapes.RoundedRectangle | None = None
-        self._badge: pyglet.shapes.RoundedRectangle | None = None
-        self._tools: list[pyglet.text.Label] = []
-        self._shortcuts: list[pyglet.text.Label] = []
-        self._age = self._fraction = 0.0
-        self.auto_delay = 1.4
-        self.box_alpha = 236
-        self.auto = False
-        self._auto_time = 0.0
-        self.voice: str | None = None
-        self._tool_hover = -1
-        self._name_label: pyglet.text.Label | None = None
-        self._text_label: pyglet.text.Label | None = None
-        self._indicator: pyglet.text.Label | None = None
-
-        # 打字机状态
-        self._current_speaker: str = ""
-        self._full_text: str = ""
-        self._visible_chars: int = 0
-        self._finished: bool = False
-        self._indicator_visible: bool = False
-        self._indicator_timer: float = 0.0
-
-        # 对话历史
-        self._history: list[dict[str, str]] = []
-
-    # ── 公开方法 ──────────────────────────────────────────
-
-    def show_text(self, name: str, text: str, voice: str | None = None) -> None:
-        """显示新对话。若已有未保存文本，先保存到历史。
-
-        Args:
-            name: 说话人姓名（空字符串表示旁白）。
-            text: 对话文本。
-            voice: 语音文件名（由 Game 调度播放）。
-        """
-        # 保存上一条到历史
-        if self._full_text:
-            self._history.append({
-                "speaker": self._current_speaker,
-                "text": self._full_text,
-            })
-
-        self.voice = voice
-        self._fraction = self._auto_time = 0.0
-        self._current_speaker = name
-        self._full_text = text
-        self._visible_chars = 0
-        self._finished = False
-        self._indicator_timer = 0.0
-        self._indicator_visible = False
-
-        self._visible = True
-        self._ensure_objects()
-        if self._name_label:
-            self._name_label.text = name or "旁 白"
-        if self._text_label:
-            self._text_label.text = ""
-        if self._indicator:
-            self._indicator.text = ""
-
-    def update(self, dt: float) -> None:
-        """每帧推进打字机或闪烁指示器。"""
-        if not self._visible:
-            return
-
-        self._age += dt
-        if self._box and self._age - dt < .32:
-            self._box.opacity = round(self.box_alpha * (.72 + .28 * enter(self._age / .32)))
-        if self._indicator:
-            self._indicator.y = 53 + 3 * sin(self._age * 5)
-        if self._finished:
-            self._auto_time += dt
-            if self.auto and self._auto_time >= self.auto_delay + len(self._full_text) * .045:
-                self._auto_time = 0
-                self.handle_click(0, 0)
-            self._indicator_timer += dt
-            if self._indicator_timer >= 0.5:
-                self._indicator_timer -= 0.5
-                self._indicator_visible = not self._indicator_visible
-                if self._indicator:
-                    self._indicator.text = "▼"
-                    self._indicator.opacity = 255 if self._indicator_visible else 155
-        else:
-            self._fraction += dt * self._chars_per_second
-            count = int(self._fraction + 1e-9)
-            self._fraction -= count
-            self._visible_chars += count
-            if self._visible_chars >= len(self._full_text):
-                self._visible_chars = len(self._full_text)
-                self._finished = True
-                if self._indicator:
-                    self._indicator_visible = True
-                    self._indicator.text = "▼"
-                if self._event_bus:
-                    self._event_bus.emit(Event.DIALOGUE_COMPLETE)
-            if self._text_label:
-                self._text_label.text = self._full_text[:self._visible_chars]
-
-    def is_finished(self) -> bool:
-        """打字机是否已完成全部文本显示。"""
-        return self._finished
-
-    def finish(self) -> None:
-        """立即显示完整文本，跳过打字机动画。"""
-        self._visible_chars = len(self._full_text)
-        self._finished = True
-        if self._text_label:
-            self._text_label.text = self._full_text
-        if self._indicator:
-            self._indicator_visible = True
-            self._indicator.text = "▼"
-
-    def handle_click(self, x: float, y: float) -> None:
-        """处理点击事件。
-
-        - 打字未完成 → 立即完成
-        - 已完成 → emit DIALOGUE_NEXT，脚本系统继续
-        """
-        if not self._finished:
-            self.finish()
-        elif self._event_bus:
-            self._event_bus.emit(Event.DIALOGUE_NEXT)
-
-    def get_history(self) -> list[dict[str, str]]:
-        """返回对话历史副本（供 BacklogViewer 使用）。"""
-        return list(self._history)
-
-    def history_with_current(self) -> list[dict[str, str]]:
-        entries = self.get_history()
-        if self._full_text:
-            entries.append({"speaker": self._current_speaker, "text": self._full_text})
-        return entries
-
-    def toggle_auto(self) -> None:
-        self.auto = not self.auto
-        self._auto_time = 0
-        self.hover_tool(self._tool_hover)
-
-    def set_opacity(self, value: float) -> None:
-        self.box_alpha = round(255 * value)
-        if self._box:
-            self._box.opacity = self.box_alpha
-
-    def set_speed(self, chars_per_second: float) -> None:
-        """动态调整打字速度。"""
-        self._chars_per_second = chars_per_second
-
-    def show(self) -> None:
-        """显示对话框（无操作 —— 由 show_text 控制可见性）。"""
-        self._visible = True
-        self._ensure_objects()
-        if self._finished:
-            self.finish()
-
-    def hide(self) -> None:
-        """隐藏对话框并清理 pyglet 对象。"""
-        # 保存当前文本到历史（防止切换场景时丢失）
-        if self._full_text and not self._finished:
-            self._history.append({
-                "speaker": self._current_speaker,
-                "text": self._full_text,
-            })
-        self.auto = False
-        self._visible = False
-        self._delete_objects()
-
-    def draw(self) -> None:
-        """空 —— Batch 自动绘制。"""
-
-    # ── 内部 ──────────────────────────────────────────────
-
-    def _ensure_objects(self) -> None:
-        """确保 pyglet 对象存在（幂等）。"""
-        if self._box is not None:
-            return
-        self._age = 0
-        w = self._width
-        x, y = round(.055 * w), 29
-        back = Group(order=0, parent=self._group)
-        front = Group(order=1, parent=self._group)
-        text = Group(order=2, parent=self._group)
-        self._box = pyglet.shapes.RoundedRectangle(
-            x=x, y=y, width=w - 2 * x, height=158, radius=22,
-            color=PAPER, batch=self._batch, group=back)
-        self._box.opacity = round(self.box_alpha * .72)
-        self._badge = pyglet.shapes.RoundedRectangle(
-            x=x + 30, y=166, width=184, height=43, radius=21,
-            color=PINK, batch=self._batch, group=front)
-        self._name_label = make_label(
-            self._current_speaker or "旁 白", font_name=self._font_name, font_size=16,
-            weight="bold", x=x + 122, y=188, anchor_x="center", anchor_y="center",
-            color=(*WHITE, 255), batch=self._batch, group=text)
-        self._text_label = make_label(
-            self._full_text[:self._visible_chars], font_name=self._font_name, font_size=18,
-            x=x + 48, y=149, anchor_y="top", color=(*INK, 255),
-            width=w - 2 * x - 96, multiline=True, batch=self._batch, group=text)
-        self._indicator = make_label(
-            "", font_name=self._font_name, font_size=14, x=w-x-42, y=53,
-            color=(*PINK, 255), anchor_x="center", batch=self._batch, group=text)
-        for index, title in enumerate(("自动", "回看", "设置", "隐藏")):
-            self._tools.append(make_label(
-                title, font_name=self._font_name, font_size=12, weight="bold",
-                x=w-x-343+index*76, y=55, anchor_x="center", anchor_y="center",
-                color=(*MUTED, 255), batch=self._batch, group=text))
-        for i, name in enumerate(("存档", "读档")):
-            self._shortcuts.append(make_label(
-                name, font_name=self._font_name, font_size=12, weight="bold",
-                x=x+66+i*76, y=55, anchor_x="center", anchor_y="center",
-                color=(*SEA, 255), batch=self._batch, group=text))
-        self.hover_tool(-1)
-
-    def reset(self, history: list[dict[str, str]] | None = None) -> None:
-        self.conceal()
-        self.auto = False
-        self._full_text = ""
-        self._history = list(history or [])
-
-    def tool_at(self, x: float, y: float) -> int:
-        delta = x - round(.055 * self._width) - 66
-        shortcut = round(delta / 76)
-        if 0 <= shortcut < len(self._shortcuts) and abs(delta - shortcut*76) < 33 and 37 <= y <= 73:
-            return 4 + shortcut
-        start = self._width - round(.055 * self._width) - 343
-        i = round((x - start) / 76)
-        if 0 <= i < len(self._tools) and abs(x-start-i*76) < 33 and 37 <= y <= 73:
-            return i
-        return -1
-
-    def hover_tool(self, index: int) -> None:
-        for i, item in enumerate(self._shortcuts):
-            item.color = (*(PINK if index == i+4 else SEA), 255)
-            item.y = 58 if index == i+4 else 55
-        self._tool_hover = index
-        for i, label in enumerate(self._tools):
-            label.color = (*(PINK if index == i or (i == 0 and self.auto) else MUTED), 255)
-            label.y = 58 if index == i else 55
-
-    def conceal(self) -> None:
-        """临时隐藏文字，不推进剧情或向历史重复写入。"""
-        self._visible = False
-        self._delete_objects()
-
-    def _delete_objects(self) -> None:
-        for obj in (self._box, self._badge, self._name_label, self._text_label,
-                    self._indicator, *self._tools, *self._shortcuts):
-            if obj is not None:
-                obj.delete()
-        self._badge = None
-        self._tools.clear()
-        self._shortcuts.clear()
-        self._box = None
-        self._name_label = None
-        self._text_label = None
-        self._indicator = None
-
-
-# ── ChoiceMenu ────────────────────────────────────────────────
-
-
-class ChoiceMenu(UIElement):
-    """选项菜单 — 垂直按钮列表，键盘 + 鼠标交互。
-
-    选中某一项时通过 event_bus 发出 ``"choice_selected"`` 事件，
-    携带 ``index`` 参数，脚本系统监听此事件跳转到对应分支。
-    """
-
-    # 颜色常量
-    _COLOR_NORMAL = PAPER
-
-    def __init__(
-        self,
-        batch: Batch,
-        ui_group: Group,
-        width: int,
-        height: int,
-        font_name: str | None = None,
-        font_size: int = 22,
-        event_bus: EventBus | None = None,
-    ) -> None:
-        super().__init__()
-        self._batch = batch
-        self._group = ui_group
-        self._width = width
-        self._height = height
-        self._font_name = font_name
-        self._font_size = font_size
-        self._event_bus = event_bus
-
-        self._choices: list[tuple[str, Any]] = []
-        self._selected_index: int = 0
-        self._hover_index: int = -1
-        self._buttons: list[tuple[pyglet.shapes.RoundedRectangle, pyglet.text.Label]] = []
-
-    # ── 公开方法 ──────────────────────────────────────────
-
-    def show(self, choices: list[tuple[str, Any]] | None = None) -> None:
-        """显示选项菜单。
-
-        Args:
-            choices: 选项列表 [(显示文本, tag), ...]。若为 None 则使用上次的。
-        """
-        if choices is not None:
-            self._choices = choices
-        self._selected_index = -1
-        self._hover_index = -1
-        self._age = 0.0
-        self._focus = [0.0] * len(self._choices)
-        self._visible = True
-        self._build_buttons()
-        self.update(0.0)
-
-    def hide(self) -> None:
-        """隐藏并清理按钮。"""
-        self._visible = False
-        self._delete_buttons()
-
-    def update(self, dt: float) -> None:
-        """更新按钮高亮状态。"""
-        if not self._visible:
-            return
-        self._age += dt
-        for i, (rect, label) in enumerate(self._buttons):
-            active = i in (self._selected_index, self._hover_index)
-            level = self._focus[i] = approach(self._focus[i], active, dt)
-            alpha = enter((self._age - i * .055) / .28)
-            rect.x = int((self._width - rect.width) / 2 - 35 * (1 - alpha) + 10 * level)
-            label.x = rect.x + rect.width // 2
-            rect.color = tint(PAPER, PINK, level)
-            rect.opacity = round(242 * alpha)
-            label.color = (*tint(INK, WHITE, level), round(255 * alpha))
-
-    def handle_key(self, direction: int) -> None:
-        """键盘上下选择。
-
-        Args:
-            direction: -1 为上，1 为下。
-        """
-        if not self._choices:
-            return
-        self._hover_index = -1
-        self._selected_index = max(
-            0, min(len(self._choices) - 1, self._selected_index + direction)
-        )
-
-    def handle_click(self, x: float, y: float) -> None:
-        """鼠标点击 —— 命中选项则选中并发出事件。"""
-        for i, (rect, _label) in enumerate(self._buttons):
-            if (
-                rect.x <= x <= rect.x + rect.width
-                and rect.y <= y <= rect.y + rect.height
-            ):
-                self._on_selected(i)
-                return
-
-    def handle_mouse_motion(self, x: float, y: float) -> None:
-        """鼠标移动 —— 更新悬停索引。"""
-        self._hover_index = -1
-        self._selected_index = -1
-        for i, (rect, _label) in enumerate(self._buttons):
-            if (
-                rect.x <= x <= rect.x + rect.width
-                and rect.y <= y <= rect.y + rect.height
-            ):
-                self._hover_index = i
-                return
-
-    def draw(self) -> None:
-        """空 —— Batch 自动绘制。"""
-
-    # ── 内部 ──────────────────────────────────────────────
-
-    def _on_selected(self, index: int) -> None:
-        """选中某个选项：隐藏菜单，发出事件。"""
-        tag = self._choices[index][1]
-        self.hide()
-        if self._event_bus:
-            self._event_bus.emit("choice_selected", index=index, tag=tag)
-
-    def _build_buttons(self) -> None:
-        """根据 _choices 创建所有按钮矩形 + 标签。"""
-        self._delete_buttons()
-
-        n = len(self._choices)
-        if n == 0:
-            return
-
-        btn_w = pct_x(50, self._width)
-        btn_h = 52
-        spacing = 13
-        total_h = n * btn_h + (n - 1) * spacing
-        start_y = (self._height // 2) + (total_h // 2) - btn_h
-        start_x = (self._width - btn_w) // 2
-
-        for i, (text, _tag) in enumerate(self._choices):
-            by = start_y - i * (btn_h + spacing)
-            rect = pyglet.shapes.RoundedRectangle(
-                radius=26, x=start_x, y=by, width=btn_w, height=btn_h,
-                color=self._COLOR_NORMAL,
-                batch=self._batch, group=self._group,
-            )
-            rect.opacity = 0
-
-            label = make_label(
-                text, font_name=self._font_name, font_size=self._font_size,
-                x=start_x + btn_w // 2, y=by + btn_h // 2,
-                color=(255, 255, 255, 255),
-                anchor_x="center", anchor_y="center",
-                batch=self._batch, group=self._group,
-            )
-            self._buttons.append((rect, label))
-
-    def _delete_buttons(self) -> None:
-        """删除所有按钮对象。"""
-        for rect, label in self._buttons:
-            rect.delete()
-            label.delete()
-        self._buttons.clear()
 
 
 # ── BacklogViewer ─────────────────────────────────────────────
@@ -804,6 +349,8 @@ class UIManager:
             audio_manager=audio_manager, window=window,
         )
 
+        self.dialog.on_action = self._dialog_action
+
         # 文本速度回调：设置面板 → 对话框
         self.settings.set_text_speed_callback(self.dialog.set_speed)
         self.settings.on_option = self._apply_option
@@ -826,8 +373,8 @@ class UIManager:
             self.backlog.update(dt)
         elif self.choice.visible:
             self.choice.update(dt)
-            if self.dialog._box is not None:
-                self.dialog._box.opacity = self.dialog.box_alpha
+            if self.dialog.visible:
+                self.dialog.update_visuals(dt)
         elif self.dialog.visible:
             self.dialog.update(dt)
 
@@ -846,6 +393,17 @@ class UIManager:
     def show_story_settings(self) -> None:
         self.settings.show(on_title=lambda: self._event_bus.emit("story_menu", mode="title"))
 
+    def _dialog_action(self, name: str) -> None:
+        if name == "hide":
+            self._concealed = True
+            self.dialog.conceal()
+        elif name == "settings":
+            self.show_story_settings()
+        elif name == "history":
+            self.backlog.show(self.dialog.history_with_current())
+        elif name in ("save", "load"):
+            self._event_bus.emit("story_menu", mode=name)
+
     def restore_dialog(self) -> bool:
         if not self._concealed:
             return False
@@ -859,8 +417,8 @@ class UIManager:
             return
         if self.choice.visible:
             self.choice.handle_mouse_motion(x, y)
-        if self.dialog.visible and not self.backlog.visible:
-            self.dialog.hover_tool(self.dialog.tool_at(x, y))
+        if self.dialog.visible:
+            self.dialog.handle_mouse_motion(x, y)
 
     def handle_mouse_drag(self, x: float, y: float) -> None:
         """鼠标拖动（由 GameWindow.on_mouse_drag 直接调用）。"""
@@ -891,26 +449,13 @@ class UIManager:
         # 3. 分支暂停正文，仍允许工具栏操作
         if self.restore_dialog():
             return
-        if self.choice.visible and self.dialog.tool_at(x, y) < 0:
-            self.choice.handle_click(x, y)
+        if self.choice.visible and self.choice.handle_click(x, y):
             return
-        if self.dialog.visible:
-            tool = self.dialog.tool_at(x, y)
-            if tool == 0:
-                self.dialog.toggle_auto()
-            elif tool == 1:
-                self.backlog.show(self.dialog.history_with_current())
-            elif tool == 2:
-                self.show_story_settings()
-            elif tool >= 4:
-                self._event_bus.emit("story_menu", mode=("save", "load")[tool-4])
-            elif tool == 3:
-                self._concealed = True
-                self.dialog.conceal()
-            else:
-                self.dialog.auto = False
-                self.dialog.hover_tool(-1)
-                self.dialog.handle_click(x, y)
+        if self.dialog.visible and self.dialog.activate_tool(x, y):
+            return
+        if self.dialog.visible and not self.choice.visible:
+            self.dialog.set_auto(False)
+            self.dialog.handle_click(x, y)
 
     def _on_key(self, **kwargs: Any) -> None:
         symbol = int(kwargs["symbol"])
@@ -934,8 +479,10 @@ class UIManager:
             if symbol in (_key.UP, _key.DOWN):
                 self.backlog.handle_scroll(2 if symbol == _key.UP else -2)
             return
+        if symbol in (_key.SPACE, _key.ENTER) and self.restore_dialog():
+            return
         if not self.choice.visible and symbol in (_key.SPACE, _key.ENTER):
-            if not self.restore_dialog() and self.dialog.visible:
+            if self.dialog.visible:
                 self.dialog.handle_click(0, 0)
             return
         # Backlog: 对话可见时 ↑ 打开回看
@@ -950,14 +497,7 @@ class UIManager:
             elif symbol == _key.DOWN:
                 self.choice.handle_key(1)
             elif symbol in (_key.ENTER, _key.SPACE):
-                # 确认当前选项 —— 获取选中项的位置并模拟点击
-                if self.choice._buttons:
-                    idx = max(0, self.choice._selected_index, self.choice._hover_index)
-                    if 0 <= idx < len(self.choice._buttons):
-                        rect, _ = self.choice._buttons[idx]
-                        cx = rect.x + rect.width / 2
-                        cy = rect.y + rect.height / 2
-                        self.choice.handle_click(cx, cy)
+                self.choice.handle_key(0)
 
     def _on_scroll(self, **kwargs: Any) -> None:
         dy = float(kwargs.get("scroll_y", 0))

@@ -1,0 +1,369 @@
+"""剧情 UI 适配层。脚本事件与阅读进度独立于布局和绘图后端。"""
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Sequence
+from math import ceil, sin
+from typing import TYPE_CHECKING
+
+from pyglet.graphics import Batch, Group
+
+from core.events import Event, EventBus
+from ui import Button, Component, Fill, Label, Primitive, Rect, Repeater, Text, UIEvent, UIRuntime, color
+from .spring import approach, enter, tint
+from .ui_renderer import PygletRenderer
+
+if TYPE_CHECKING:
+    from systems.resource import ResourceManager
+
+
+class DialogueText(Label):
+    """正文由后端按字符换行，超长台词按保守的全角字宽分页。"""
+
+    def __init__(self, text: str, size: float = 18, font: str = "Microsoft YaHei",
+                 foreground: str = "#314667", lines: int = 2):
+        super().__init__(text, foreground, size, font, align="left", wrap=True)
+        if type(lines) is not int or lines < 1 or size <= 0:
+            raise ValueError("正文行数和字号必须大于零")
+        self.lines = lines
+
+    def pages(self, text: str) -> list[str]:
+        columns = max(1, int(self.bounds.width / (ceil(self.size * 96 / 72) + 1)))
+        # 仅在页边界切分，让字体后端决定页内折行，避免给打字机插入多余字符。
+        pages: list[str] = []
+        page: list[str] = []
+        available = self.lines
+        for line in text.split("\n"):
+            if not available:
+                pages.append("\n".join(page))
+                page, available = [], self.lines
+            while len(line) > available * columns:
+                end = available * columns
+                page.append(line[:end])
+                pages.append("\n".join(page))
+                line = line[end:]
+                page, available = [], self.lines
+            page.append(line)
+            available -= max(1, ceil(len(line) / columns))
+        pages.append("\n".join(page))
+        return pages
+
+
+class ToolButton(Button):
+    def __init__(self, text: str, active: bool = False, foreground: str = "#52728F",
+                 highlight: str = "#E45285", size: float = 12):
+        super().__init__(text, foreground=foreground, highlight=highlight, size=size)
+        self.active = active
+        self.level = 0.
+
+    def on_binding(self, prop: str, value: object) -> None:
+        if prop == "active" and isinstance(value, bool):
+            self.active = value
+        else:
+            super().on_binding(prop, value)
+
+    def update(self, dt: float) -> None:
+        level = approach(self.level, self.focused, dt)
+        if self.level != level:
+            self.level = level
+            self.dirty = True
+
+    def draw(self) -> Iterable[Text]:
+        b = self.bounds
+        fg = self.highlight if self.active else tint(self.foreground, self.highlight, self.level)
+        yield Text(self.text, b.x+b.width/2, b.y+b.height/2-round(3*self.level), fg, self.size, bold=True)
+
+
+class AdvanceMark(Component):
+    def __init__(self, finished: bool, foreground: str = "#E45285", size: float = 14):
+        super().__init__()
+        self.finished = finished
+        self.foreground, self.size = color(foreground), size
+        self.age = 0.
+
+    def on_binding(self, prop: str, value: object) -> None:
+        if prop == "finished" and isinstance(value, bool):
+            self.finished = value
+            self.age = 0.
+
+    def update(self, dt: float) -> None:
+        if self.finished:
+            self.age += dt
+            self.dirty = True
+
+    def draw(self) -> Iterable[Text]:
+        if self.finished:
+            b = self.bounds
+            yield Text("▼", b.x+b.width/2, b.y+b.height/2-round(3*sin(self.age*5)),
+                       self.foreground, self.size, opacity=255 if self.age % 1 < .5 else 155)
+
+
+class ChoiceButton(Button):
+    """只移动绘制内容，悬停、点击始终按布局区域判断。"""
+
+    def __init__(self, text: str, index: int, font: str = "Microsoft YaHei", size: float = 20,
+                 background: str = "#FFFDFC", foreground: str = "#314667",
+                 highlight: str = "#E45285", radius: float = 26):
+        super().__init__(text, background, foreground, highlight, radius, size)
+        self.font = font
+        self.delay = index * .055
+        self.age = self.level = self.appear = 0.
+
+    def update(self, dt: float) -> None:
+        self.age += dt
+        level = approach(self.level, self.focused, dt)
+        appear = enter((self.age-self.delay)/.28)
+        if (self.level, self.appear) != (level, appear):
+            self.level, self.appear = level, appear
+            self.dirty = True
+
+    def draw(self) -> Iterable[Primitive]:
+        b = self.bounds
+        x = round(b.x - 35*(1-self.appear) + 10*self.level)
+        fg = tint(self.foreground, (255, 255, 255), self.level)
+        bg = tint(self.background, self.highlight, self.level)
+        yield Fill(Rect(x, b.y, b.width, b.height), bg, self.radius, round(242*self.appear))
+        size = min(self.size, .75*(b.width-48)/max(1, len(self.text)))
+        yield Text(self.text, x+b.width/2, round(b.y+b.height/2), fg,
+                   max(1, size), self.font, opacity=round(255*self.appear))
+
+
+class StoryLayer:
+    def __init__(self, batch: Batch, group: Group, width: int, height: int,
+                 event_bus: EventBus | None) -> None:
+        self._canvas = Rect(0, 0, width, height)
+        self._renderer = PygletRenderer(batch, group, height, None)
+        self.ui = UIRuntime(self._renderer)
+        self._event_bus = event_bus
+        self._layout: str | None = None
+
+    def configure(self, resources: ResourceManager, layout: str | None,
+                  register: Callable[[UIRuntime], None] | None) -> None:
+        self.ui.resources = self._renderer.resources = resources
+        self._layout = layout
+        if layout and register:
+            register(self.ui)
+
+    @property
+    def visible(self) -> bool:
+        return bool(self.ui.nodes)
+
+    def handle_mouse_motion(self, x: float, y: float) -> None:
+        self.ui.motion(x, self._canvas.height-y)
+
+
+class DialogBox(StoryLayer):
+    """底部对话框，负责打字进度、自动阅读和历史记录。"""
+
+    def __init__(self, batch: Batch, ui_group: Group, width: int, height: int,
+                 font_name: str | None = None, font_size: int = 18,
+                 chars_per_second: float = 60., event_bus: EventBus | None = None) -> None:
+        super().__init__(batch, ui_group, width, height, event_bus)
+        self._font = font_name or "Microsoft YaHei"
+        self._size = font_size
+        self._chars_per_second = chars_per_second
+        self._age = self._fraction = self._auto_time = 0.
+        self.auto_delay = 1.4
+        self.box_alpha = 236
+        self.auto = False
+        self.voice: str | None = None
+        self._current_speaker = self._full_text = ""
+        self._pages = [""]
+        self._page = self._visible_chars = 0
+        self._finished = False
+        self._history: list[dict[str, str]] = []
+        for cls in (ToolButton, AdvanceMark, DialogueText):
+            self.ui.components.register(cls.__name__, cls)
+        self.ui.actions.register("auto", lambda event: self.toggle_auto())
+        self.on_action: Callable[[str], None] | None = None
+        for name in ("save", "load", "settings", "history", "hide"):
+            self.ui.actions.register(name, self._tool_action(name))
+
+    def _tool_action(self, name: str) -> Callable[[UIEvent], None]:
+        def invoke(event: UIEvent) -> None:
+            if self.on_action:
+                self.on_action(name)
+        return invoke
+
+    def show_text(self, name: str, text: str, voice: str | None = None) -> None:
+        """显示新对话。若已有未保存文本，先保存到历史。"""
+        # 保存上一条到历史
+        if self._full_text:
+            self._history.append({"speaker": self._current_speaker, "text": self._full_text})
+        self.voice = voice
+        self._current_speaker, self._full_text = name, text
+        if not self.visible:
+            self._mount()
+        self.ui.set_value("speaker", name or "旁 白")
+        body = self.ui.by_id.get("body")
+        self._pages = body.pages(text) if isinstance(body, DialogueText) else [text]
+        self._start_page(0)
+
+    def _mount(self) -> None:
+        from .dialogue_default import default_dialogue
+        self._age = 0.
+        values = dict(speaker=self._current_speaker or "旁 白", text="", finished=False,
+                      auto=self.auto, opacity=round(self.box_alpha*.72), font=self._font, size=self._size)
+        root = (self.ui.load(self._layout, **values) if self._layout
+                else self.ui.build(default_dialogue(), **values))
+        self.ui.show(root, self._canvas)
+
+    def _start_page(self, page: int) -> None:
+        self._page = page
+        self._visible_chars = 0
+        self._finished = False
+        self._fraction = self._auto_time = 0.
+        self.ui.set_value("text", "")
+        self.ui.set_value("finished", False)
+        self.ui.update(0)
+
+    def update_visuals(self, dt: float) -> None:
+        """选项出现时继续更新工具栏和淡入，暂停正文计时。"""
+        if self._age < .32:
+            self._age += dt
+            self.ui.set_value("opacity", round(self.box_alpha * (.72 + .28 * enter(self._age/.32))))
+        self.ui.update(dt)
+
+    def update(self, dt: float) -> None:
+        if not self.visible:
+            return
+        text = self._pages[self._page]
+        if self._finished:
+            self._auto_time += dt
+            if self.auto and self._auto_time >= self.auto_delay + len(text) * .045:
+                self._auto_time = 0
+                self.handle_click(0, 0)
+        else:
+            self._fraction += dt * self._chars_per_second
+            count = int(self._fraction + 1e-9)
+            self._fraction -= count
+            if self._visible_chars + count >= len(text):
+                self.finish()
+                if self._event_bus and self.is_finished():
+                    self._event_bus.emit(Event.DIALOGUE_COMPLETE)
+            elif count:
+                self._visible_chars += count
+                self.ui.set_value("text", text[:self._visible_chars])
+        self.update_visuals(dt)
+
+    def is_finished(self) -> bool:
+        return self._finished and self._page == len(self._pages)-1
+
+    def finish(self, *, last_page: bool = False) -> None:
+        """补完本页，快进和恢复分支时直接定位最后一页。"""
+        if last_page:
+            self._page = len(self._pages)-1
+        text = self._pages[self._page]
+        self._visible_chars = len(text)
+        self._finished = True
+        self.ui.set_value("text", text)
+        self.ui.set_value("finished", True)
+        self.ui.update(0)
+
+    def handle_click(self, x: float, y: float) -> None:
+        if not self._finished:
+            self.finish()
+        elif self._page+1 < len(self._pages):
+            self._start_page(self._page+1)
+        elif self._event_bus:
+            self._event_bus.emit(Event.DIALOGUE_NEXT)
+
+    def activate_tool(self, x: float, y: float) -> bool:
+        return self.ui.activate(x, self._canvas.height-y)
+
+    def get_history(self) -> list[dict[str, str]]:
+        return list(self._history)
+
+    def history_with_current(self) -> list[dict[str, str]]:
+        entries = self.get_history()
+        if self._full_text:
+            entries.append({"speaker": self._current_speaker, "text": self._full_text})
+        return entries
+
+    def set_auto(self, active: bool) -> None:
+        self.auto = active
+        self._auto_time = 0
+        self.ui.set_value("auto", active)
+
+    def toggle_auto(self) -> None:
+        self.set_auto(not self.auto)
+
+    def set_opacity(self, value: float) -> None:
+        self.box_alpha = round(255*value)
+        self.ui.set_value("opacity", self.box_alpha)
+        self.ui.update(0)
+
+    def set_speed(self, chars_per_second: float) -> None:
+        self._chars_per_second = chars_per_second
+
+    def show(self) -> None:
+        if not self.visible:
+            self._mount()
+            self.ui.set_value("text", self._pages[self._page][:self._visible_chars])
+            self.ui.set_value("finished", self._finished)
+            self.ui.update(0)
+
+    def conceal(self) -> None:
+        """临时隐藏文字，不推进剧情或向历史重复写入。"""
+        self.ui.hide()
+
+    def hide(self) -> None:
+        # 保存当前文本到历史（防止切换场景时丢失）
+        self.reset(self.history_with_current())
+
+    def reset(self, history: list[dict[str, str]] | None = None) -> None:
+        self.conceal()
+        self.auto = self._finished = False
+        self._current_speaker = self._full_text = ""
+        self._pages = [""]
+        self._page = self._visible_chars = 0
+        self.voice = None
+        self._history = list(history or [])
+
+
+class ChoiceMenu(StoryLayer):
+    """脚本选项保留原始顺序和 tag，绘制与命中测试交给 UI 树。"""
+
+    def __init__(self, batch: Batch, ui_group: Group, width: int, height: int,
+                 font_name: str | None = None, font_size: int = 20,
+                 event_bus: EventBus | None = None) -> None:
+        super().__init__(batch, ui_group, width, height, event_bus)
+        self._font = font_name or "Microsoft YaHei"
+        self._size = font_size
+        self._choices: list[tuple[str, object]] = []
+        self.ui.components.register("ChoiceButton", ChoiceButton)
+        self.ui.actions.register("select", self._select)
+
+    def show(self, choices: Sequence[tuple[str, object]] | None = None) -> None:
+        from .dialogue_default import default_choices
+        if choices is not None:
+            self._choices = list(choices)
+        if not self._choices:
+            self.hide()
+            return
+        rows = [dict(index=i, text=text, font=self._font, size=self._size)
+                for i, (text, _) in enumerate(self._choices)]
+        root = (self.ui.load(self._layout, choices=rows) if self._layout
+                else self.ui.build(default_choices(), choices=rows))
+        self.ui.show(root, self._canvas)
+
+    def hide(self) -> None:
+        self.ui.hide()
+
+    def update(self, dt: float) -> None:
+        self.ui.update(dt)
+
+    def handle_key(self, direction: int) -> None:
+        if direction or self.ui.focus is None:
+            self.ui.step(direction or 1)
+        else:
+            self.ui.activate()
+
+    def handle_click(self, x: float, y: float) -> bool:
+        return self.ui.activate(x, self._canvas.height-y)
+
+    def _select(self, event: UIEvent) -> None:
+        index = Repeater.index_of(event.target)
+        tag = self._choices[index][1]
+        self.hide()
+        if self._event_bus:
+            self._event_bus.emit("choice_selected", index=index, tag=tag)

@@ -242,6 +242,10 @@ class Game:
             resource_manager=self.resource_manager,
             event_bus=self.events,
         )
+        self.ui_manager.dialog.configure(
+            self.resource_manager, self.config.dialogue_layout, register_ui)
+        self.ui_manager.choice.configure(
+            self.resource_manager, self.config.choices_layout, register_ui)
         self.ui_manager.settings.configure(
             self.resource_manager, self.config.settings_layout, register_ui)
         self.story_menu.configure(self.resource_manager, self.config.slots_layout,
@@ -289,8 +293,7 @@ class Game:
         self.skip_held = held
         self._skip_time = 0
         self.fast_forward = True
-        self.ui_manager.dialog.auto = False
-        self.ui_manager.dialog.hover_tool(-1)
+        self.ui_manager.dialog.set_auto(False)
         if not held:
             self.notify("快进中   ·   F7 停止")
 
@@ -326,7 +329,7 @@ class Game:
             if self.fast_forward and self.ui_manager.dialog.visible and not self.ui_manager.choice.visible:
                 self._skip_time += dt
                 if self._skip_time >= 1 / self.ui_manager.settings.preferences.values["skip_rate"] and self.script_executor.checkpoint is not None:
-                    self.ui_manager.dialog.finish()
+                    self.ui_manager.dialog.finish(last_page=True)
                     self.script_executor.on_dialogue_next()
                     self._skip_time = 0
             self.layers.update(dt)
@@ -376,13 +379,13 @@ class Game:
         if self.story_menu.mode:
             self.story_menu.back()
             return True
-        if self.ui_manager.restore_dialog():
-            return True
         if self.ui_manager.settings.visible:
             self.ui_manager.settings.hide()
             return True
         if self.ui_manager.backlog.visible:
             self.ui_manager.backlog.hide()
+            return True
+        if self.ui_manager.restore_dialog():
             return True
         if self._state == GameState.NOVEL:
             self.fast_forward = False
@@ -920,7 +923,7 @@ class Game:
             last = data.dialogue_history[-1]
             self.ui_manager.dialog.reset(data.dialogue_history[:-1])
             self.ui_manager.dialog.show_text(last["speaker"], last["text"])
-            self.ui_manager.dialog.finish()
+            self.ui_manager.dialog.finish(last_page=True)
         return True
 
     # ── 子系统注册 ──────────────────────────────────────────
@@ -950,6 +953,7 @@ class Game:
             self.audio.shutdown()
         if self.ui_manager.settings.visible:
             self.ui_manager.settings.dispose()
+        self.ui_manager.reset_story()
         self.story_menu.close()
         if self.resource_manager is not None:
             self.resource_manager.shutdown()

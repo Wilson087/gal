@@ -40,6 +40,13 @@ def test_shortcut_dispatch():
                 game.update(.15)
             saved = game.script_executor.checkpoint
             assert saved is not None
+            game.on_click(1095, 55)
+            assert not ui.dialog.visible
+            press(key.F8, 0)
+            press(key.ESCAPE, 0)
+            assert not panel.visible and not ui.dialog.visible
+            press(key.ESCAPE, 0)
+            assert ui.dialog.visible and game.script_executor.checkpoint == saved
             for symbol, action in [(key.F1, "about"), (key.F2, "save"),
                                    (key.F3, "load"), (key.F4, "title")]:
                 press(symbol, 0)
@@ -132,9 +139,26 @@ def test_shortcut_dispatch():
                 if ui.choice.visible:
                     break
             assert ui.choice.visible and not game.fast_forward
+            game.update(.4)
+            window.on_draw()
+            before = ui.dialog.history_with_current()
+            assert ui.choice.ui.focus is None
+            game.on_click(136, 55)
+            assert menu.mode == "save"
+            game.on_click(255, 460)
+            press(key.ESCAPE, 0)
+            game.on_click(212, 55)
+            assert menu.mode == "load"
+            game.on_click(255, 460)
+            game.on_click(720, 285)
+            for _ in range(6):
+                game.update(.1)
+            assert ui.choice.visible and ui.dialog.history_with_current() == before
+            assert ui.dialog.ui.by_id["body"].text == before[-1]["text"]
+            assert ui.choice.ui.focus is None
             press(key.TAB, 0)
             press(key.RIGHT, 0)
-            assert ui.choice._selected_index == 1
+            assert ui.choice.ui.focus is ui.choice.ui.by_id["choices"].children[1]
             press(key.ENTER, 0)
             game.update(.1)
             assert game.script_executor.flags["trusted_mio"]

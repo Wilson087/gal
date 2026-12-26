@@ -65,10 +65,11 @@ class _UIBase(unittest.TestCase):
     """UI 测试基类 —— 提供 mock 对象创建和 mock 重置。"""
 
     def setUp(self) -> None:
-        # 设置已迁移至 UIRuntime，独立测组件树，真实渲染由窗口测试覆盖。
-        backend = patch("src.graphics.settings.PygletRenderer", side_effect=lambda *args: MemoryRenderer())
-        backend.start()
-        self.addCleanup(backend.stop)
+        # 独立测组件树，真实渲染由窗口测试覆盖。
+        for module in ("settings", "dialogue"):
+            backend = patch(f"src.graphics.{module}.PygletRenderer", side_effect=lambda *args: MemoryRenderer())
+            backend.start()
+            self.addCleanup(backend.stop)
         for mod_name in ("pyglet.text", "pyglet.shapes", "pyglet.window"):
             mock_mod = sys.modules.get(mod_name)
             if mock_mod is not None:
@@ -222,15 +223,53 @@ class TestDialogBox(_UIBase):
         self.assertEqual(hist[0], {"speaker": "A", "text": "第一句"})
         self.assertEqual(hist[1], {"speaker": "B", "text": "第二句"})
 
+    def test_pages_keep_one_history_entry_and_restore_position(self):
+        bus = self._mock_event_bus
+        box = DialogBox(self._mock_batch, self._mock_group, 1280, 720, event_bus=bus)
+        text = "一" * 82 + "最后一页"
+        box.show_text("澪", text, "voice01")
+        box.finish()
+        self.assertFalse(box.is_finished())
+        self.assertEqual(box.ui.by_id["body"].text, "一" * 82)
+        box.handle_click(0, 0)
+        box.update(1/30)
+        box.conceal()
+        box.show()
+        self.assertEqual(box.voice, "voice01")
+        self.assertEqual(box.ui.by_id["body"].text, "最后")
+        box.finish()
+        self.assertTrue(box.is_finished())
+        bus.emit.assert_not_called()
+        box.handle_click(0, 0)
+        bus.emit.assert_called_once_with(Event.DIALOGUE_NEXT)
+        root = box.ui.nodes[0]
+        box.show_text("", "下一句")
+        self.assertIs(box.ui.nodes[0], root)
+        self.assertEqual(box.get_history(), [{"speaker": "澪", "text": text}])
+
+    def test_auto_reads_every_page_before_advancing(self):
+        bus = self._mock_event_bus
+        box = DialogBox(self._mock_batch, self._mock_group, 1280, 720, event_bus=bus)
+        box.show_text("", "第一行\n第二行\n第三行")
+        box.toggle_auto()
+        box.update(1)
+        box.update(5)
+        bus.emit.assert_not_called()
+        box.update(1)
+        bus.emit.assert_called_once_with(Event.DIALOGUE_COMPLETE)
+        box.update(5)
+        bus.emit.assert_called_with(Event.DIALOGUE_NEXT)
+
     def test_dialog_indicator_blink(self) -> None:
         box = DialogBox(self._mock_batch, self._mock_group, 1280, 720, event_bus=self._mock_event_bus)
         box.show_text("", "test")
         box.finish()
-        before = box._indicator_visible
+        mark = next(i for i, node in enumerate(box.ui.nodes) if "finished" in node.bindings)
+        before = box.ui.renderer.frames[mark][0].opacity
         box.update(0.5)  # 0.5s 后应切换
-        self.assertIsNot(box._indicator_visible, before)
+        self.assertNotEqual(box.ui.renderer.frames[mark][0].opacity, before)
         box.update(0.5)  # 再 0.5s 后应切回
-        self.assertIs(box._indicator_visible, before)
+        self.assertEqual(box.ui.renderer.frames[mark][0].opacity, before)
 
 
 # ── 3. ChoiceMenu ────────────────────────────────────────────
@@ -242,27 +281,39 @@ class TestChoiceMenu(_UIBase):
         menu = ChoiceMenu(self._mock_batch, self._mock_group, 1280, 720, event_bus=self._mock_event_bus)
         menu.show([("选项A", "tag_a"), ("选项B", "tag_b")])
         self.assertTrue(menu.visible)
-        self.assertEqual(menu._selected_index, -1)
-        self.assertEqual(len(menu._buttons), 2)
+        self.assertIsNone(menu.ui.focus)
+        self.assertEqual(len(menu.ui.nodes[0].children), 2)
         menu.hide()
         self.assertFalse(menu.visible)
-        self.assertEqual(len(menu._buttons), 0)
+        self.assertEqual(len(menu.ui.nodes), 0)
 
     def test_choice_keyboard_nav(self) -> None:
         menu = ChoiceMenu(self._mock_batch, self._mock_group, 1280, 720, event_bus=self._mock_event_bus)
         menu.show([("A", 1), ("B", 2), ("C", 3)])
         menu.handle_key(1)  # 下
-        self.assertEqual(menu._selected_index, 0)
+        self.assertIs(menu.ui.focus, menu.ui.nodes[0].children[0])
         menu.handle_key(1)  # 下
-        self.assertEqual(menu._selected_index, 1)
+        self.assertIs(menu.ui.focus, menu.ui.nodes[0].children[1])
 
     def test_choice_keyboard_clamp(self) -> None:
         menu = ChoiceMenu(self._mock_batch, self._mock_group, 1280, 720, event_bus=self._mock_event_bus)
         menu.show([("A", 1)])
         menu.handle_key(-1)  # 上（应 clamp 到 0）
-        self.assertEqual(menu._selected_index, 0)
+        self.assertIs(menu.ui.focus, menu.ui.nodes[0].children[0])
         menu.handle_key(1)  # 下（应 clamp 到 0）
-        self.assertEqual(menu._selected_index, 0)
+        self.assertIs(menu.ui.focus, menu.ui.nodes[0].children[0])
+
+    def test_choice_enter_requires_focus_and_resets_between_branches(self):
+        bus = self._mock_event_bus
+        menu = ChoiceMenu(self._mock_batch, self._mock_group, 1280, 720, event_bus=bus)
+        menu.show([("A", 17), ("B", 23)])
+        menu.handle_key(0)
+        bus.emit.assert_not_called()
+        menu.handle_key(1)
+        menu.handle_key(0)
+        bus.emit.assert_called_once_with("choice_selected", index=1, tag=23)
+        menu.show()
+        self.assertIsNone(menu.ui.focus)
 
     def test_choice_click_hit(self) -> None:
         bus = self._mock_event_bus
@@ -270,9 +321,10 @@ class TestChoiceMenu(_UIBase):
         menu.show([("A", "tag_a"), ("B", "tag_b")])
 
         # 点击第一个按钮的中心
-        rect, _ = menu._buttons[0]
+        first = menu.ui.nodes[0].children[0]
+        rect = first.bounds
         cx = rect.x + rect.width / 2
-        cy = rect.y + rect.height / 2
+        cy = 720 - rect.y - rect.height / 2
         menu.handle_click(cx, cy)
 
         # 应发出选择事件
@@ -296,15 +348,16 @@ class TestChoiceMenu(_UIBase):
         menu = ChoiceMenu(self._mock_batch, self._mock_group, 1280, 720, event_bus=self._mock_event_bus)
         menu.show([("A", 1), ("B", 2)])
         # 悬停在第一个按钮上
-        rect, _ = menu._buttons[0]
+        first = menu.ui.nodes[0].children[0]
+        rect = first.bounds
         cx = rect.x + rect.width / 2
-        cy = rect.y + rect.height / 2
+        cy = 720 - rect.y - rect.height / 2
         menu.handle_mouse_motion(cx, cy)
-        self.assertEqual(menu._hover_index, 0)
+        self.assertIs(menu.ui.hover, first)
 
         # 移开
         menu.handle_mouse_motion(9999, 9999)
-        self.assertEqual(menu._hover_index, -1)
+        self.assertIsNone(menu.ui.hover)
 
 
 # ── 4. BacklogViewer ─────────────────────────────────────────
@@ -536,7 +589,7 @@ class TestUIManager(_UIBase):
         bus = self._mock_event_bus
         ui = UIManager(self._mock_batch, self._mock_group, 1280, 720, event_bus=bus)
         ui.dialog.show_text("", "开场旁白")
-        self.assertEqual(ui.dialog.tool_at(288, 55), -1)
+        self.assertFalse(ui.dialog.activate_tool(288, 55))
         ui._on_click(x=1013, y=55)
         button = ui.settings.ui.by_id["return_title"]
         self.assertTrue(button.visible)
@@ -547,6 +600,29 @@ class TestUIManager(_UIBase):
         ui.settings.hide()
         ui.settings.show()
         self.assertFalse(ui.settings.ui.by_id["return_title"].visible)
+
+    def test_project_dialogue_uses_moved_toolbar_and_bindings(self):
+        from systems.files import ResourceFiles
+        files = ResourceFiles("resources")
+        layout = files.read_json("ui/dialogue.json")
+        left = next(n for n in layout["root"]["children"] if n["type"] == "Container")
+        left["style"]["x"] += 200
+        assets = MagicMock()
+        assets.read_json.return_value = layout
+        bus = self._mock_event_bus
+        ui = UIManager(self._mock_batch, self._mock_group, 1280, 720, event_bus=bus)
+        ui.dialog.configure(assets, "ui/custom.json", None)
+        ui.dialog.show_text("", "原文")
+        ui.dialog.show_text("穹", "再见")
+        assets.read_json.assert_called_once_with("ui/custom.json")
+        ui.update(.5)
+        ui.dialog.set_opacity(.5)
+        self.assertEqual(ui.dialog.ui.nodes[0].opacity, 128)
+        self.assertEqual(ui.dialog.ui.by_id["speaker"].text, "穹")
+        self.assertEqual(ui.dialog.ui.by_id["body"].text, "再见")
+        self.assertFalse(ui.dialog.activate_tool(136, 55))
+        ui._on_click(x=336, y=55)
+        bus.emit.assert_called_with("story_menu", mode="save")
 
     def test_choice_keeps_save_accessible(self) -> None:
         bus = self._mock_event_bus

@@ -1,0 +1,46 @@
+{
+  "styles": {
+    "tool": {"width": 66, "height": 36, "size": 12, "foreground": "#52728F", "highlight": "#E45285"},
+    "saveTool": {"extends": "tool", "foreground": "#149BAF"}
+  },
+  "root": {
+    "type": "Panel",
+    "style": {"x": 70, "y": 533, "width": 1140, "height": 158, "radius": 22, "background": "#FFFDFC"},
+    "props": {"opacity": {"bind": "opacity"}},
+    "children": [
+      {
+        "type": "Panel",
+        "style": {"x": 30, "y": -22, "width": 184, "height": 44, "radius": 22, "background": "#E45285"},
+        "children": [
+          {"type": "Label", "id": "speaker", "style": {"foreground": "#FFFFFF", "bold": true, "size": 16},
+           "props": {"text": {"bind": "speaker"}, "font": {"bind": "font"}}}
+        ]
+      },
+      {
+        "type": "DialogueText", "id": "body",
+        "style": {"x": 48, "y": 36, "width": 1044, "height": 76, "foreground": "#314667", "size": 18},
+        "props": {"text": {"bind": "text"}, "font": {"bind": "font"}, "lines": 2}
+      },
+      {
+        "type": "Container", "style": {"x": 33, "y": 114, "width": 142, "height": 36},
+        "layout": {"type": "Horizontal", "gap": 10},
+        "children": [
+          {"type": "ToolButton", "id": "save", "style": "saveTool", "props": {"text": "存档"}, "events": {"click": "save"}},
+          {"type": "ToolButton", "id": "load", "style": "saveTool", "props": {"text": "读档"}, "events": {"click": "load"}}
+        ]
+      },
+      {
+        "type": "Container", "style": {"x": 764, "y": 114, "width": 294, "height": 36},
+        "layout": {"type": "Horizontal", "gap": 10},
+        "children": [
+          {"type": "ToolButton", "id": "auto", "style": "tool", "props": {"text": "自动", "active": {"bind": "auto"}}, "events": {"click": "auto"}},
+          {"type": "ToolButton", "id": "history", "style": "tool", "props": {"text": "回看"}, "events": {"click": "history"}},
+          {"type": "ToolButton", "id": "settings", "style": "tool", "props": {"text": "设置"}, "events": {"click": "settings"}},
+          {"type": "ToolButton", "id": "hide", "style": "tool", "props": {"text": "隐藏"}, "events": {"click": "hide"}}
+        ]
+      },
+      {"type": "AdvanceMark", "id": "next", "style": {"x": 1078, "y": 110, "width": 40, "height": 36, "foreground": "#E45285"},
+       "props": {"finished": {"bind": "finished"}}}
+    ]
+  }
+}
