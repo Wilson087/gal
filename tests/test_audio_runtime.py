@@ -41,6 +41,47 @@ def test_pyglet_audio_lifecycle() -> None:
         audio.set_volume("bgm", 0)
         audio._fade_step(1)
         assert audio._bgm_player.source is None
+        # 在交叉淡化期间试听，暂停只影响试听流，退出后两条原始流继续混音。
+        audio.set_volume("bgm", .8)
+        audio.play_bgm(Silence(7))
+        audio.play_bgm(Silence(11), crossfade=1)
+        audio._fade_step(.25)
+        decks = (audio._bgm_player, audio._outgoing)
+        sources = [deck.source for deck in decks]
+        assert audio.play_preview(Silence(20))
+        preview = audio._preview
+        assert all(not deck.playing for deck in decks)
+        audio._fade_step(.5)
+        assert audio._fade_elapsed == .25
+        assert abs(preview.volume - .28) < .00001
+        audio.set_volume("master", .25)
+        assert abs(preview.volume - .14) < .00001
+        assert audio.toggle_preview() and not preview.playing
+        assert audio.seek_preview(.45)
+        assert audio.preview_state().position == 9
+        audio.pause_all()
+        audio.resume_all()
+        assert not preview.playing
+        assert audio.toggle_preview() and preview.playing and preview.time >= 9
+        audio.set_preview_loop(True)
+        preview.dispatch_event("on_eos")
+        assert preview.playing and preview.time < 1
+        audio.set_preview_loop(False)
+        preview.dispatch_event("on_eos")
+        assert audio.preview_state() is None
+        audio.stop_preview()
+        assert all(not deck.playing for deck in decks)
+        audio.end_preview()
+        assert [deck.source for deck in decks] == sources
+        assert all(deck.playing for deck in decks)
+        audio._fade_step(.75)
+        assert audio._outgoing.source is None
+        audio.play_preview(Silence(10))
+        audio.pause_all()
+        audio.end_preview()
+        assert not audio._bgm_player.playing
+        audio.resume_all()
+        assert audio._bgm_player.playing
         audio.play_voice(Silence(1))
         audio._voice_player.dispatch_event("on_eos")
         assert audio._voice_player.source is None

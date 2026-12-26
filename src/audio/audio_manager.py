@@ -21,7 +21,8 @@ Source 由外部加载（ResourceManager），本模块只负责播放。
 from __future__ import annotations
 
 import logging
-from typing import Any, TYPE_CHECKING
+from math import isfinite
+from typing import Any, NamedTuple, TYPE_CHECKING
 
 import pyglet.media
 
@@ -34,6 +35,12 @@ logger = logging.getLogger(__name__)
 _EVT_BGM_START = "audio:bgm_start"
 _EVT_BGM_END = "audio:bgm_end"
 _EVT_VOICE_END = "audio:voice_end"
+
+
+class PreviewState(NamedTuple):
+    position: float
+    duration: float
+    playing: bool
 
 
 class AudioManager:
@@ -60,6 +67,8 @@ class AudioManager:
         self._mix = 1.0
         self._outgoing_mix = 1.0
         self._crossfading = False
+        self._preview: pyglet.media.Player | None = None
+        self._suspended_bgm: set[pyglet.media.Player] = set()
         self._voice_player: pyglet.media.Player | None = None
         self._se_players: list[pyglet.media.Player] = []
         self._se_index: int = 0
@@ -89,6 +98,7 @@ class AudioManager:
         # ── pause/resume 状态追踪 ─────────────────────────
         # pause_all 时记录当时正在播放的 player，resume_all 只恢复这些
         self._paused_players: set[pyglet.media.Player] = set()
+        self._paused = False
 
         logger.info("AudioManager 已初始化: available=%s", self._audio_available)
 
@@ -96,8 +106,8 @@ class AudioManager:
 
     def play_bgm(
         self, source: pyglet.media.Source, volume: float = 0.8, loop: bool = True, *, crossfade: float = 0.0,
-    ) -> None:
-        """播放或替换 BGM。
+    ) -> bool:
+        """播放或替换 BGM，返回是否成功。
 
         Args:
             source: 已加载的音频 Source。
@@ -106,13 +116,13 @@ class AudioManager:
             crossfade: 与上一首交叉淡化的秒数，默认立即替换。
         """
         if not self._audio_available or self._bgm_player is None:
-            return
+            return False
 
         try:
             old = self._bgm_player
             player = self._outgoing
             if player is None:
-                return
+                return False
             self._clear(player)
             blend = crossfade > 0 and old.source is not None and old.playing
             initial = 0.0 if blend else 1.0
@@ -135,8 +145,10 @@ class AudioManager:
                 self._clear(old)
             self._emit(_EVT_BGM_START, channel="bgm")
             logger.debug("BGM 播放: loop=%s vol=%.2f", loop, volume)
+            return True
         except Exception:
             logger.error("BGM 播放失败", exc_info=True)
+            return False
 
     def music_progress(self) -> float | None:
         player = self._bgm_player
@@ -167,6 +179,93 @@ class AudioManager:
                 self._start_fade_out(fade_out)
         except Exception:
             logger.error("BGM 停止失败", exc_info=True)
+
+    # ── 音乐鉴赏 ──────────────────────────────────────────
+
+    def play_preview(self, source: pyglet.media.Source, *, loop: bool = False) -> bool:
+        """新流启动成功后才替换试听。保留原 BGM 的解码游标及交叉淡化状态。"""
+        if not self._audio_available or self._paused:
+            return False
+        candidate = None
+        try:
+            candidate = pyglet.media.Player()
+            candidate.loop = loop
+            candidate.volume = 0.
+            candidate.queue(source)
+            candidate.play()
+        except Exception:
+            logger.warning("音乐试听启动失败", exc_info=True)
+            if candidate is not None:
+                candidate.delete()
+            return False
+        for deck in (self._bgm_player, self._outgoing):
+            if deck is not None and deck.source is not None and deck.playing:
+                deck.pause()
+                self._suspended_bgm.add(deck)
+        self.stop_preview()
+        self._preview = candidate
+        self._gain[candidate] = .7
+        self._apply(candidate, "bgm")
+        return True
+
+    def preview_state(self) -> PreviewState | None:
+        p = self._preview
+        if p is None or p.source is None:
+            return None
+        duration = p.source.duration or 0.
+        return PreviewState(min(p.time, duration) if duration else p.time, duration, p.playing)
+
+    def toggle_preview(self) -> bool:
+        p = self._preview
+        if p is None or p.source is None or self._paused:
+            return False
+        try:
+            if p.playing:
+                p.pause()
+            else:
+                p.play()
+            return True
+        except Exception:
+            logger.warning("试听暂停或恢复失败", exc_info=True)
+            return False
+
+    def seek_preview(self, fraction: float) -> bool:
+        if not isfinite(fraction):
+            return False
+        p = self._preview
+        state = self.preview_state()
+        if p is None or not state or state.duration <= 0:
+            return False
+        try:
+            p.seek(state.duration * max(0., min(1., fraction)))
+            return True
+        except Exception:
+            logger.warning("试听定位失败", exc_info=True)
+            return False
+
+    def set_preview_loop(self, loop: bool) -> None:
+        if self._preview is not None:
+            self._preview.loop = loop
+
+    def stop_preview(self) -> None:
+        """清理独立试听流，留在鉴赏页时不提前恢复剧情配乐。"""
+        p, self._preview = self._preview, None
+        if p is not None:
+            self._paused_players.discard(p)
+            self._gain.pop(p, None)
+            p.pause()
+            p.delete()
+
+    def end_preview(self) -> None:
+        """只恢复被本次试听暂停的播放器。"""
+        self.stop_preview()
+        for deck in self._suspended_bgm:
+            if deck.source is not None:
+                if self._paused:
+                    self._paused_players.add(deck)
+                else:
+                    deck.play()
+        self._suspended_bgm.clear()
 
     # ── Voice ─────────────────────────────────────────────
 
@@ -238,6 +337,8 @@ class AudioManager:
 
         if self._bgm_player is not None:
             self._apply(self._bgm_player, "bgm", self._mix)
+        if self._preview is not None:
+            self._apply(self._preview, "bgm")
         if self._crossfading and self._outgoing is not None:
             self._apply(self._outgoing, "bgm", self._outgoing_mix * (1 - self._mix))
         if self._voice_player is not None:
@@ -253,6 +354,7 @@ class AudioManager:
 
     def _clear(self, player: pyglet.media.Player) -> None:
         self._paused_players.discard(player)
+        self._suspended_bgm.discard(player)
         player.pause()
         if player.source is not None:
             player.next_source()
@@ -263,6 +365,8 @@ class AudioManager:
 
     def shutdown(self) -> None:
         self._cancel_fade()
+        self.stop_preview()
+        self._suspended_bgm.clear()
         for player in self._iter_players():
             self._clear(player)
             player.delete()
@@ -277,6 +381,7 @@ class AudioManager:
         if not self._audio_available:
             return
 
+        self._paused = True
         for player in self._iter_players():
             if player.playing and player not in self._paused_players:
                 self._paused_players.add(player)
@@ -289,6 +394,7 @@ class AudioManager:
         if not self._audio_available:
             return
 
+        self._paused = False
         count = 0
         for player in list(self._paused_players):
             try:
@@ -325,6 +431,8 @@ class AudioManager:
             self._cancel_fade()
             return
 
+        if self._paused or self._suspended_bgm:
+            return
         self._fade_elapsed += dt
         t = min(self._fade_elapsed / self._fade_duration, 1.0)
         self._mix = t if self._crossfading else self._fade_start_mix * (1.0 - t)
@@ -393,6 +501,8 @@ class AudioManager:
             players.append(self._outgoing)
         if self._voice_player is not None:
             players.append(self._voice_player)
+        if self._preview is not None:
+            players.append(self._preview)
         players.extend(self._se_players)
         return players
 

@@ -94,6 +94,29 @@ class TestAudioManager(unittest.TestCase):
         self.assertFalse(self.am._fade_active)
         p.pause.assert_called()
 
+    def test_failed_preview_keeps_prior_player(self) -> None:
+        self.assertTrue(self.am.play_preview(self._mock_source))
+        first = self.am._preview
+        broken = MagicMock()
+        broken.play.side_effect = RuntimeError("device")
+        with patch.object(_mock_pyglet_media, "Player", return_value=broken, side_effect=None):
+            with self.assertLogs(level="WARNING"):
+                self.assertFalse(self.am.play_preview(self._mock_source))
+        self.assertIs(self.am._preview, first)
+        broken.delete.assert_called_once()
+        self.assertFalse(self.am.seek_preview(float("nan")))
+        self.am.shutdown()
+
+    def test_global_pause_freezes_fade(self) -> None:
+        self.am.play_bgm(self._mock_source)
+        self.am.stop_bgm(fade_out=1)
+        self.am.pause_all()
+        self.am._fade_step(2)
+        self.assertEqual(self.am._fade_elapsed, 0)
+        self.am.resume_all()
+        self.am._fade_step(1)
+        self.assertFalse(self.am._fade_active)
+
     # ── 4. Voice 播放 ────────────────────────────────────────
 
     def test_play_voice(self) -> None:
