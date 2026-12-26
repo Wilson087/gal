@@ -142,6 +142,27 @@ def test_shortcut_dispatch():
             game.update(.4)
             window.on_draw()
             before = ui.dialog.history_with_current()
+            press(key.F5, 0)
+            history = ui.backlog
+            assert history.visible and history.view.offset == history.view.maximum > 0
+            assert len(history.view.rows) <= 7
+            window.on_mouse_scroll(630, 345, 0, 1)
+            game.update(.1)
+            assert history.view.offset < history.view.maximum
+            window.on_draw()
+            press(key.HOME, 0)
+            game.update(.1)
+            assert history.view.offset == 0
+            game.on_click(1156, 570)
+            game.handle_mouse_drag(1156, 20)
+            game.handle_mouse_release(1156, 20)
+            assert history.view.offset == history.view.maximum and history.ui.capture is None
+            press(key.PAGEUP, 0)
+            assert history.view.offset < history.view.maximum
+            press(key.END, 0)
+            press(key.PAGEDOWN, 0)
+            assert not history.visible and ui.choice.visible
+            assert ui.dialog.history_with_current() == before
             assert ui.choice.ui.focus is None
             game.on_click(136, 55)
             assert menu.mode == "save"

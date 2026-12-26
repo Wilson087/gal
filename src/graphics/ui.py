@@ -1,7 +1,7 @@
 """
 UI Module — 对话框 / 选项菜单 / 对话回看 / 设置面板
 ====================================================
-剧情与设置通过 UIRuntime 组织组件，回看仍使用 pyglet 控件，
+剧情、回看与设置通过 UIRuntime 组织组件，
 通过依赖注入获取 Batch、Group、EventBus 等资源。
 
 百分比定位 + 状态机驱动，交互逻辑与绘制分离，便于测试。
@@ -27,7 +27,8 @@ from __future__ import annotations
 import logging
 from .dialogue import ChoiceMenu as ChoiceMenu, DialogBox as DialogBox
 from .typography import label as make_label
-from .spring import INK, SEA, PINK, PAPER, WHITE
+from .spring import SEA, PINK, WHITE
+from .backlog import BacklogViewer as BacklogViewer
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -115,194 +116,6 @@ class UIElement(ABC):
 
     @abstractmethod
     def draw(self) -> None: ...
-
-
-# ── BacklogViewer ─────────────────────────────────────────────
-
-
-class BacklogViewer(UIElement):
-    """对话回看 — 全屏半透明遮罩 + 滚动历史记录。
-
-    - 鼠标滚轮上下滚动
-    - 点击遮罩空白区域关闭
-    - 点击内容区域不关闭（防止误触）
-    """
-
-    def __init__(
-        self,
-        batch: Batch,
-        ui_group: Group,
-        width: int,
-        height: int,
-        font_name: str | None = None,
-        font_size: int = 18,
-    ) -> None:
-        super().__init__()
-        self._batch = batch
-        self._group = ui_group
-        self._width = width
-        self._height = height
-        self._font_name = font_name
-        self._font_size = font_size
-
-        self._overlay: pyglet.shapes.Rectangle | None = None
-        self._header: pyglet.text.Label | None = None
-        self._entry_labels: list[pyglet.text.Label] = []
-        self._entries: list[dict[str, str]] = []
-        self._scroll_offset: float = 0.0
-        self._max_scroll: float = 0.0
-
-        # 内容区域（用于判断点击是否在内容区）
-        self._content_left = pct_x(10, width)
-        self._content_right = pct_x(90, width)
-        self._content_top = pct_y(90, height)
-        self._content_bottom = pct_y(10, height)
-
-    # ── 公开方法 ──────────────────────────────────────────
-
-    def show(self, history: list[dict[str, str]] | None = None) -> None:
-        """显示回看界面。
-
-        Args:
-            history: 对话历史列表。若为 None 则使用上次的。
-        """
-        if history is not None:
-            self._entries = history
-        self._scroll_offset = 0.0
-        self._visible = True
-        self._ensure_overlay()
-        self._rebuild_labels()
-
-    def hide(self) -> None:
-        """关闭回看。"""
-        self._visible = False
-        self._delete_overlay()
-        self._delete_labels()
-
-    def update(self, dt: float) -> None:
-        """更新标签位置（滚动时）。"""
-        if not self._visible:
-            return
-        self._apply_scroll()
-
-    def page(self, direction: int) -> None:
-        if direction < 0 and self._scroll_offset == 0:
-            self.hide()
-            return
-        self.handle_scroll(direction * (self._content_top - self._content_bottom - 76) / 40)
-
-    def handle_scroll(self, dy: float) -> None:
-        """鼠标滚轮滚动。
-
-        Args:
-            dy: 滚动方向（正=向上，负=向下）。
-        """
-        self._scroll_offset = max(
-            0.0, min(self._max_scroll, self._scroll_offset + dy * 40)
-        )
-
-    def handle_click(self, x: float, y: float) -> bool:
-        """点击处理。
-
-        Returns:
-            True: 点击在内容区外，已关闭回看。
-            False: 点击在内容区内，不关闭。
-        """
-        if (
-            self._content_left <= x <= self._content_right
-            and self._content_bottom <= y <= self._content_top
-        ):
-            return False
-        self.hide()
-        return True
-
-    def draw(self) -> None:
-        """背景与文字由 Batch 分层绘制。"""
-
-    def _ensure_overlay(self) -> None:
-        if self._overlay is not None:
-            return
-        self._overlay = pyglet.shapes.Rectangle(
-            0, 0, self._width, self._height, color=PAPER, batch=self._batch,
-            group=Group(order=-1, parent=self._group))
-        self._overlay.opacity = 245
-        self._header = make_label(
-            "对话回看   /   HISTORY" if self._entries else "对话回看   /   暂无历史记录",
-            x=self._content_left, y=self._height - 54, font_name=self._font_name,
-            font_size=19, weight="bold", color=(*PINK, 255), batch=self._batch, group=self._group)
-
-    def _delete_overlay(self) -> None:
-        if self._overlay is not None:
-            self._overlay.delete()
-            self._overlay = None
-        if self._header:
-            self._header.delete()
-            self._header = None
-
-    def _rebuild_labels(self) -> None:
-        self._delete_labels()
-
-        line_h = 76
-        # 内容区域从 content_top 向下排列
-        y = self._content_top - line_h
-
-        # 复用一屏的文本对象，长篇读档后也不必创建几百个隐藏标签。
-        self._first_row = -1
-        visible_height = self._content_top - self._content_bottom
-        capacity = visible_height // line_h + 1
-        for entry in reversed(self._entries[-capacity:]):
-            speaker = entry.get("speaker", "") or "旁白"
-            text = entry.get("text", "")
-
-            # 说话人标签
-            name_label = make_label(
-                speaker, font_name=self._font_name, font_size=15, anchor_y="top",
-                x=self._content_left, y=y,
-                color=(*SEA, 255),
-                batch=self._batch, group=self._group,
-            )
-            self._entry_labels.append(name_label)
-
-            # 对话文本标签
-            text_x = self._content_left + pct_x(15, self._width)
-            text_label = make_label(
-                text, font_name=self._font_name, font_size=15, anchor_y="top",
-                x=text_x, y=y,
-                color=(*INK, 255), multiline=True,
-                width=self._content_right - text_x,
-                batch=self._batch, group=self._group,
-            )
-            self._entry_labels.append(text_label)
-
-            y -= line_h
-
-        # 计算可滚动范围
-        total_lines = len(self._entries)
-        total_height = max(0, total_lines * line_h)
-        visible_height = self._content_top - self._content_bottom
-        self._max_scroll = max(0.0, total_height - visible_height + line_h)
-        self._apply_scroll()
-
-    def _apply_scroll(self) -> None:
-        """将滚动偏移应用到所有标签。"""
-        line_h = 76
-        first = int(self._scroll_offset // line_h)
-        y_base = self._content_top - line_h + self._scroll_offset % line_h
-        for i, label in enumerate(self._entry_labels):
-            row = i // 2
-            index = len(self._entries) - 1 - first - row
-            y = y_base - row * line_h
-            if first != self._first_row and index >= 0:
-                item = self._entries[index]
-                label.text = (item.get("speaker") or "旁白") if i % 2 == 0 else item.get("text", "")
-            label.y = y
-            label.visible = index >= 0 and self._content_bottom <= y <= self._content_top
-        self._first_row = first
-
-    def _delete_labels(self) -> None:
-        for label in self._entry_labels:
-            label.delete()
-        self._entry_labels.clear()
 
 
 # ── UIManager ─────────────────────────────────────────────────
@@ -413,7 +226,10 @@ class UIManager:
 
     def handle_mouse_motion(self, x: float, y: float) -> None:
         """鼠标移动（由 GameWindow.on_mouse_motion 直接调用）。"""
-        if self.settings.visible or self.backlog.visible:
+        if self.settings.visible:
+            return
+        if self.backlog.visible:
+            self.backlog.handle_mouse_motion(x, y)
             return
         if self.choice.visible:
             self.choice.handle_mouse_motion(x, y)
@@ -424,11 +240,19 @@ class UIManager:
         """鼠标拖动（由 GameWindow.on_mouse_drag 直接调用）。"""
         if self.settings.visible:
             self.settings.handle_mouse_drag(x, y)
+        elif self.backlog.visible:
+            self.backlog.handle_mouse_drag(x, y)
+        else:
+            self.choice.ui.drag(x, self._height-y)
+            self.dialog.ui.drag(x, self._height-y)
 
     def handle_mouse_release(self, x: float, y: float) -> None:
         """鼠标释放（由 GameWindow.on_mouse_release 直接调用）。"""
         if self.settings.visible:
             self.settings.handle_mouse_release(x, y)
+        self.backlog.ui.cancel_drag()
+        self.choice.ui.cancel_drag()
+        self.dialog.ui.cancel_drag()
 
     # ── 事件回调 ──────────────────────────────────────────
 
@@ -477,7 +301,7 @@ class UIManager:
 
         if self.backlog.visible:
             if symbol in (_key.UP, _key.DOWN):
-                self.backlog.handle_scroll(2 if symbol == _key.UP else -2)
+                self.backlog.handle_scroll(1 if symbol == _key.UP else -1)
             return
         if symbol in (_key.SPACE, _key.ENTER) and self.restore_dialog():
             return
@@ -501,9 +325,17 @@ class UIManager:
 
     def _on_scroll(self, **kwargs: Any) -> None:
         dy = float(kwargs.get("scroll_y", 0))
+        x, y = kwargs.get("x", 0), kwargs.get("y", 0)
+        top = self._height-y
         if self.settings.visible:
+            self.settings.ui.scroll(x, top, dy)
             return
         if self.backlog.visible:
-            self.backlog.handle_scroll(dy)
-        elif self.dialog.visible and not self.choice.visible and dy > 0:
+            self.backlog.handle_scroll(dy, x, y)
+            return
+        if self.choice.visible and self.choice.ui.scroll(x, top, dy):
+            return
+        if self.dialog.visible and self.dialog.ui.scroll(x, top, dy):
+            return
+        if self.dialog.visible and not self.choice.visible and dy > 0:
             self.backlog.show(self.dialog.history_with_current())

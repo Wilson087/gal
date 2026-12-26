@@ -1,0 +1,39 @@
+{
+  "styles": {
+    "foot": {"y": 575, "height": 44, "width": 144, "size": 13, "radius": 18, "bold": true}
+  },
+  "root": {
+    "type": "Panel",
+    "style": {"x": 64, "y": 36, "width": 1152, "height": 648, "background": "#FFFDFC", "opacity": 255, "radius": 28},
+    "children": [
+      {"type": "Label", "style": {"x": 50, "y": 17, "width": 600, "height": 54, "align": "left", "foreground": "#E45285", "size": 21, "bold": true}, "props": {"text": {"bind": "title"}}},
+      {"type": "Label", "style": {"x": 862, "y": 21, "width": 178, "height": 48, "align": "right", "foreground": "#52728F", "size": 13}, "props": {"text": {"bind": "count"}}},
+      {"type": "Ribbon", "style": {"x": 48, "y": 80, "width": 1056, "height": 3}, "props": {"start": "#F49FB7", "end": "#82D3D7"}},
+      {
+        "type": "VirtualList", "id": "history",
+        "style": {"x": 48, "y": 96, "width": 1056, "height": 456},
+        "props": {
+          "items": {"bind": "entries"}, "start_at_end": true, "height_key": "height", "step": 76,
+          "template": {
+            "type": "Container",
+            "children": [
+              {"type": "Panel", "style": {"x": 0, "y": 0, "width": 1012, "height": 1, "background": "#E3EFF2"}},
+              {"type": "Label", "style": {"x": 0, "y": 15, "width": 46, "height": 38, "size": 11, "foreground": "#728CA3"}, "props": {"text": {"bind": "number"}}},
+              {"type": "Panel", "style": {"x": 58, "y": 16, "width": 112, "height": 36, "radius": 16, "background": "#FFE5EE"}},
+              {"type": "Panel", "visible": {"bind": "narrator"}, "style": {"x": 58, "y": 16, "width": 112, "height": 36, "radius": 16, "background": "#DDF3F4"}},
+              {"type": "Label", "style": {"x": 58, "y": 16, "width": 112, "height": 36, "foreground": "#365771", "size": 13, "bold": true}, "props": {"text": {"bind": "speaker"}}},
+              {"type": "Label", "style": {"x": 196, "y": 17, "width": 812, "height": "90%", "align": "left", "foreground": "#314667", "wrap": true}, "props": {"text": {"bind": "text"}, "font": {"bind": "font"}, "size": {"bind": "size"}}}
+            ]
+          }
+        },
+        "children": [
+          {"type": "ScrollBar", "id": "scrollbar", "style": {"width": 24, "minimum": 40, "accent": "#149BAF", "highlight": "#E45285", "track": "#E0EFF2"}}
+        ]
+      },
+      {"type": "Label", "visible": {"bind": "empty"}, "style": {"y": 290, "height": 60, "foreground": "#52728F"}, "props": {"text": "阅读过的对白会显示在这里。"}},
+      {"type": "Label", "style": {"x": 50, "y": 575, "width": 660, "height": 44, "align": "left", "size": 12, "foreground": "#52728F"}, "props": {"text": "滚轮  /  ↑ ↓   滚动       Page Up  /  Page Down   翻页       Esc   返回"}},
+      {"type": "Button", "style": {"extends": "foot", "x": 790, "background": "#E1F2F5", "foreground": "#257786"}, "props": {"text": "回到最早"}, "events": {"click": "earliest"}},
+      {"type": "Button", "style": {"extends": "foot", "x": 954, "background": "#149BAF", "foreground": "#FFFFFF"}, "props": {"text": "回到最新"}, "events": {"click": "latest"}}
+    ]
+  }
+}

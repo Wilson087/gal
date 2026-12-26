@@ -1,6 +1,6 @@
 # 用 JSON 和 Python 编写游戏界面
 
-《春日来信》在 [game.toml](../game.toml) 中声明了[标题布局](../resources/ui/title.json)、[设置布局](../resources/ui/settings.json)、[存读档列表](../resources/ui/slots.json)、[确认弹窗](../resources/ui/confirm.json)、[剧情对话框](../resources/ui/dialogue.json)、[剧情选项](../resources/ui/choices.json) 和一个 [项目扩展](../components/spring.py)。其他项目可以省略整个 `[ui]`，使用引擎提供的字典菜单，也可以只提供 JSON。
+《春日来信》在 [game.toml](../game.toml) 中声明了[标题布局](../resources/ui/title.json)、[设置布局](../resources/ui/settings.json)、[存读档列表](../resources/ui/slots.json)、[确认弹窗](../resources/ui/confirm.json)、[剧情对话框](../resources/ui/dialogue.json)、[剧情选项](../resources/ui/choices.json)、[历史回看](../resources/ui/backlog.json) 和一个 [项目扩展](../components/spring.py)。其他项目可以省略整个 `[ui]`，使用引擎提供的字典菜单，也可以只提供 JSON。
 
 ```toml
 [ui]
@@ -10,6 +10,7 @@ slots = "ui/slots.json"
 confirm = "ui/confirm.json"
 dialogue = "ui/dialogue.json"
 choices = "ui/choices.json"
+backlog = "ui/backlog.json"
 module = "components/spring.py"
 ```
 
@@ -51,11 +52,11 @@ module = "components/spring.py"
 
 - 可直接写一个根组件，也可使用 `styles` 和 `root`。只有容器可以指定 `layout` 和 `children`。按钮也是容器，可组合图像和文字。
 - `style` 可写字典或同一文档内的样式名。`extends` 只做浅合并。四个布局属性为 `x`、`y`、`width` 和 `height`，默认分别是 0、0、100%、100%。其余样式传给组件构造函数，`props` 中的同名字段优先。
-- 左上角为原点，向右、向下为正。尺寸支持数字逻辑像素和相对于父区域的百分比。第一版不做自动测量、裁剪或 CSS 级联；横向和纵向排列请显式提供子项宽度或高度。
-- 内置组件有 `Container`、`Repeater`、`Panel`、`Label`、`Image`、`Button`、`Slider` 和 `Toggle`。图片的 `src` 可为资源路径或候选路径数组，`fit` 支持 `cover` 和 `contain`。
+- 左上角为原点，向右、向下为正。尺寸支持数字逻辑像素和相对于父区域的百分比。滚动容器裁剪超出视口的内容。横向和纵向排列请显式提供子项宽度或高度。
+- 内置组件有 `Container`、`Repeater`、`ScrollView`、`ScrollBar`、`VirtualList`、`Panel`、`Label`、`Image`、`Button`、`Slider` 和 `Toggle`。图片的 `src` 可为资源路径或候选路径数组，`fit` 支持 `cover` 和 `contain`。
 - 内置布局有 `Absolute`（默认）、`Vertical`、`Horizontal`、`Grid` 和 `Stack`。网格按 `columns` 等分，叠放铺满容器。后绘制的可交互组件优先命中。
 - 标题页提供 `title`、`subtitle`、`backgrounds`、`overlay` 四个绑定值。可用动作有 `new_game`、`load_game`、`cg_gallery`、`music_room`、`character_viewer`、`settings`、`quit`。提供 `id="notice"` 的 Label 可接收引擎短提示。
-- 项目扩展文件在窗口初始化时执行一次。标题页、设置页、剧情对话框和剧情选项各有一个运行实例，存读档与弹窗共用一个实例。配置了项目布局的实例会各自调用一次 `register(ui)`。避免在注册回调中执行一次性的全局副作用。重新进入页面时会重新读取 JSON。编辑 Python 扩展后需重启。
+- 项目扩展文件在窗口初始化时执行一次。标题页、设置页、剧情对话框、剧情选项和历史回看各有一个运行实例，存读档与弹窗共用一个实例。配置了项目布局的实例会各自调用一次 `register(ui)`。避免在注册回调中执行一次性的全局副作用。重新进入页面时会重新读取 JSON。编辑 Python 扩展后需重启。
 - `Panel` 的 `opacity` 控制自身底色的不透明度，范围为 0 到 255，不影响子组件。节点的 `visible` 和 `enabled` 支持布尔值或 `{"bind": "名称"}`。通过 `set_value` 改变这两个标志时，运行时重新布局并更新可交互区域。
 
 ## 设置分页
@@ -151,6 +152,62 @@ module = "components/spring.py"
 ```
 
 每条选项包含 `index`（从 0 开始）、`text`、`font` 和 `size`。内置的 `ChoiceButton` 使用 `index` 错开入场时间，悬停动画不改变命中区域。选择动作 `select` 通过 `Repeater.index_of(event.target)` 找到对应的脚本选项，关闭界面后回传原索引和 tag。按键确认时如果没有焦点，第一次只会聚焦首项。鼠标可直接点击。
+
+## 纵向滚动与历史回看
+
+### ScrollView 和 ScrollBar
+
+普通组件放入 `ScrollView` 即可纵向滚动。下例的视口高 96，三行加间距共高 184，可滚动 88 个逻辑像素。
+
+```json
+{
+  "type": "ScrollView",
+  "style": {"width": 400, "height": 96},
+  "layout": {"type": "Vertical", "gap": 8},
+  "props": {"step": 40, "start_at_end": false},
+  "children": [
+    {"type": "Button", "style": {"height": 56}, "props": {"text": "第一章"}},
+    {"type": "Button", "style": {"height": 56}, "props": {"text": "第二章"}},
+    {"type": "Button", "style": {"height": 56}, "props": {"text": "第三章"}},
+    {"type": "ScrollBar", "style": {"width": 24, "minimum": 32, "accent": "#149BAF"}}
+  ]
+}
+```
+
+- `ScrollBar` 是可选的直属子项，靠右固定并预留宽度，内容未溢出时不绘制也不响应点击。支持点击轨道、拖动滑块和拖出视口后继续移动。最小滑块高度由 `minimum` 指定。
+- `offset` 从顶部的 0 增大到 `maximum`。调用 `scroll_to(offset)` 会限制范围，位置改变时发送 `change`，事件的 `value` 是新偏移。下一次更新时同步布局。滚轮调用 `ui.scroll(x, y, dy)`，正值向上，内层到达边界后由外层继续处理。
+- 视口的裁剪区域同时约束绘制、鼠标命中和键盘焦点。嵌套时取交集。自定义渲染器需接受 `sync(order, primitives, clip=None)` 的第三个参数，`clip` 是左上角逻辑坐标的 Rect。Pyglet 后端按实际帧缓冲和画布留边转换裁剪矩形。
+
+### VirtualList
+
+长列表用 `VirtualList`，与普通滚动区共用偏移、滚轮和滚动条接口。它使用 `items` 和 `template`，按记录顺序从上到下放置。相同高度用 `row_height`，不同高度可以通过 `height_key` 指定数据行中的数值字段。
+
+```json
+{
+  "type": "VirtualList",
+  "style": {"height": 240},
+  "props": {
+    "items": {"bind": "records"},
+    "row_height": 52,
+    "height_key": "height",
+    "template": {
+      "type": "Button",
+      "props": {"text": {"bind": "name"}},
+      "events": {"click": "pick"}
+    }
+  },
+  "children": [{"type": "ScrollBar", "style": {"width": 24}}]
+}
+```
+
+构建时传入 `records=[{"name": "序章"}, {"name": "第一章", "height": 64}]`，并先注册 `pick` 动作。处理点击时用 `view.index_of(event.target)` 获取原始数据索引。列表保留完整数据和累计高度索引，滚动时二分定位首行，组件池按可见行数增长并复用。自定义行组件需要用 `on_binding` 更新动态属性，模板内不要写重复的固定 ID。替换数据集或修改行高时重新构建列表。
+
+### 回看页
+
+`[ui].backlog` 指向 [backlog.json](../resources/ui/backlog.json)，省略时使用 [内置字典](../src/graphics/backlog.py)。根组件范围外的点击关闭回看。提供一个 `id="history"` 的滚动容器，示例使用 `VirtualList` 和 `start_at_end: true` 定位最新记录。
+
+- 页面绑定有 `title`、`count`、`empty` 和 `entries`。行绑定有 `number`、`speaker`、`narrator`、`text`、`size`、`font` 和 `height`。默认行高按约 800 逻辑像素的正文宽度和全角字宽估算。大幅改变模板正文宽度或字体时应同步调整高度估算。
+- `earliest`、`latest`、`back` 分别对应最早记录、最新记录和关闭。Home / End 跳转首尾，方向键和滚轮滚动，Page Up / Page Down 翻页。在最新位置再次按 Page Down 返回剧情。
 
 ## 自定义组件和布局
 

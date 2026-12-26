@@ -246,6 +246,8 @@ class Game:
             self.resource_manager, self.config.dialogue_layout, register_ui)
         self.ui_manager.choice.configure(
             self.resource_manager, self.config.choices_layout, register_ui)
+        self.ui_manager.backlog.configure(
+            self.resource_manager, self.config.backlog_layout, register_ui)
         self.ui_manager.settings.configure(
             self.resource_manager, self.config.settings_layout, register_ui)
         self.story_menu.configure(self.resource_manager, self.config.slots_layout,
@@ -358,7 +360,8 @@ class Game:
             # MusicRoom / CharacterViewer 的 overlay 如有需要在此
 
         self.events.emit(Event.DRAW)
-        if self._notice_time and not self.story_menu.mode and not self.ui_manager.settings.visible:
+        if (self._notice_time and not self.story_menu.mode and not self.ui_manager.settings.visible
+                and not self.ui_manager.backlog.visible):
             self._notice_bg.draw()
             self._notice.draw()
         caption = self._back_caption()
@@ -451,6 +454,10 @@ class Game:
     def handle_mouse_drag(self, x: int, y: int, buttons: int = 0, modifiers: int = 0) -> None:
         """鼠标拖动 — 按状态分发。"""
         if self.story_menu.mode:
+            self.story_menu.ui.drag(x, self.config.height-y)
+            return
+        if self._state == GameState.TITLE and self.main_menu.ui.capture:
+            self.main_menu.ui.drag(x, self.config.height-y)
             return
         if self._state in (GameState.NOVEL, GameState.TITLE):
             if self.ui_manager is not None:
@@ -459,6 +466,8 @@ class Game:
 
     def handle_mouse_release(self, x: int, y: int) -> None:
         """鼠标释放 — 按状态分发。"""
+        self.story_menu.ui.cancel_drag()
+        self.main_menu.ui.cancel_drag()
         if self._state in (GameState.NOVEL, GameState.TITLE):
             if self.ui_manager is not None:
                 self.ui_manager.handle_mouse_release(x, y)
@@ -609,7 +618,9 @@ class Game:
     def _on_scroll(self, **kwargs: Any) -> None:
         """滚轮事件回调（订阅 "scroll"）。"""
         dy = float(kwargs.get("scroll_y", 0))
-        if self._state == GameState.CG_GALLERY:
+        if self._state == GameState.TITLE and not self.ui_manager.settings.visible:
+            self.main_menu.ui.scroll(kwargs.get("x", 0), self.config.height-kwargs.get("y", 0), dy)
+        elif self._state == GameState.CG_GALLERY:
             self.cg_gallery.handle_scroll(dy)
         elif self._state == GameState.MUSIC_ROOM:
             self.music_room.handle_scroll(dy)

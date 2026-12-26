@@ -53,6 +53,7 @@
 │   │   ├── sprite_actor.py    # SpriteActor — 精灵封装 + 4 种补间动画
 │   │   ├── layer.py           # LayerManager — 6 层渲染 + 淡入淡出
 │   │   ├── ui.py              # UIManager — 对话框 / 选项 / 回看 / 设置路由
+│   │   ├── backlog.py         # 历史回看与滚动列表适配
 │   │   ├── dialogue.py        # 剧情对白、打字进度、选项与工具栏绑定
 │   │   ├── settings.py        # 设置分页与偏好绑定
 │   │   ├── slots.py           # 存读档分页、删除与确认框
@@ -103,7 +104,9 @@ python run.py
 | `F2` / `F3` | 打开存档 / 读档面板 |
 | `Shift + F2` / `Shift + F3` | 快速保存 / 快速读取，独立进度位于 `saves/quick/` |
 | `F4` | 返回标题，默认先确认 |
-| `F5` / `Page Up` | 打开回看 |
+| `F5` / `Page Up` | 打开回看，F5 可再次关闭 |
+| `Home` / `End` | 回看中定位最早 / 最新记录 |
+| `Page Up` / `Page Down` | 回看中翻页，到最新记录后再向下翻页返回剧情 |
 | `F6` / `F7` | 开关自动播放 / 持续快进 |
 | `F8` | 打开或关闭设置 |
 | `F9` | 重播本句语音。无配音时显示提示 |
@@ -294,7 +297,7 @@ audio.resume_all()
 
 ### UI 模块
 
-[主菜单](resources/ui/title.json)、[设置分页](resources/ui/settings.json)、[存读档列表](resources/ui/slots.json)、[确认弹窗](resources/ui/confirm.json)、[剧情对话框](resources/ui/dialogue.json)和[分支选项](resources/ui/choices.json)均使用 [UI 运行时](src/ui/)。项目资源管理器读取布局，[项目组件](components/spring.py) 提供双语按钮、花瓣、Logo 和渐变装饰等。各布局可分别省略，缺省时使用引擎内置字典。历史回看和鉴赏仍由原来的界面处理。详见 [扩展接口与布局示例](docs/ui.md)。
+[主菜单](resources/ui/title.json)、[设置分页](resources/ui/settings.json)、[存读档列表](resources/ui/slots.json)、[确认弹窗](resources/ui/confirm.json)、[剧情对话框](resources/ui/dialogue.json)、[分支选项](resources/ui/choices.json)和[历史回看](resources/ui/backlog.json)均使用 [UI 运行时](src/ui/)。项目资源管理器读取布局，[项目组件](components/spring.py) 提供双语按钮、花瓣、Logo 和渐变装饰等。各布局可分别省略，缺省时使用引擎内置字典。鉴赏仍由原来的界面处理。详见 [扩展接口与布局示例](docs/ui.md)。
 
 **请只运行可信项目**。配置了 `[ui].module` 的项目启动时会运行指定的 Python 模块。普通 JSON 布局只使用已注册的名字。
 
@@ -303,7 +306,7 @@ audio.resume_all()
 |------|------|
 | `DialogBox` | 打字机效果 + 长句分页 + 说话人 + 闪烁提示 + 工具栏 + 历史记录 |
 | `ChoiceMenu` | Repeater 选项模板 + 键盘导航 + 鼠标悬停 + 选中事件 |
-| `BacklogViewer` | 全屏半透明遮罩 + 滚轮滚动 + 点击空白关闭 |
+| `BacklogViewer` | 虚拟列表 + 变高对白行 + 滚轮、滚动条和键盘翻页 |
 | `SettingsPanel` | BGM/Voice/SE 音量滑块 + 文本速度滑块 + 菜单遮罩滑块 + 全屏切换 |
 | `StoryMenu` | 存读档、删除、关于和操作确认 |
 | `UIManager` | 事件路由（settings > backlog > choice > dialog） |

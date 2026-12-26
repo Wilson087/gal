@@ -111,7 +111,7 @@ class MainMenu:
         self.ui.set_value("overlay", value)
 
     def handle_click(self, x: float, y: float) -> None:
-        self.ui.activate(x, self._canvas.height-y)
+        self.ui.press(x, self._canvas.height-y)
 
     def handle_mouse_motion(self, x: float, y: float) -> None:
         self.ui.motion(x, self._canvas.height-y)

@@ -23,6 +23,7 @@ from core.events import Event
 from core.game import Game
 from core.shortcuts import dispatch
 from graphics.typography import resize_text
+from graphics.clipping import set_canvas_transform
 
 logger = logging.getLogger("v2.5")
 
@@ -117,9 +118,10 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
         self, x: int, y: int, scroll_x: float, scroll_y: float
     ) -> None:
         """鼠标滚轮 — 转发到 EventBus。"""
-        if self._game.story_menu.mode:
-            return
         x, y = self._logical_point(x, y)
+        if self._game.story_menu.mode:
+            self._game.story_menu.ui.scroll(x, self._app_config.height-y, scroll_y)
+            return
         self._game.events.emit(
             "scroll", x=x, y=y, scroll_x=scroll_x, scroll_y=scroll_y
         )
@@ -148,6 +150,11 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
     def on_deactivate(self) -> None:
         """窗口失去焦点 — 暂停游戏逻辑。"""
         self._game.ui_manager.settings.cancel_drag()
+        self._game.ui_manager.backlog.ui.cancel_drag()
+        self._game.ui_manager.dialog.ui.cancel_drag()
+        self._game.ui_manager.choice.ui.cancel_drag()
+        self._game.main_menu.ui.cancel_drag()
+        self._game.story_menu.ui.cancel_drag()
         self._game.fast_forward = False
         self._game.skip_held = False
         self._game.paused = True
@@ -165,7 +172,9 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
         scale = min(width / w, height / h)
         fw, fh = self.get_framebuffer_size()
         pyglet.gl.glViewport(0, 0, max(1, fw), max(1, fh))
-        resize_text(min(fw / w, fh / h))
+        pixel_scale = min(fw / w, fh / h)
+        resize_text(pixel_scale)
+        set_canvas_transform(pixel_scale, (fw-w*pixel_scale)/2, (fh-h*pixel_scale)/2)
         self._canvas_scale = scale
         self._canvas_origin = ((width - w * scale) / 2, (height - h * scale) / 2)
         left, bottom = (-offset / scale for offset in self._canvas_origin)

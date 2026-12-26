@@ -268,7 +268,7 @@ class DialogBox(StoryLayer):
             self._event_bus.emit(Event.DIALOGUE_NEXT)
 
     def activate_tool(self, x: float, y: float) -> bool:
-        return self.ui.activate(x, self._canvas.height-y)
+        return self.ui.press(x, self._canvas.height-y)
 
     def get_history(self) -> list[dict[str, str]]:
         return list(self._history)
@@ -359,7 +359,7 @@ class ChoiceMenu(StoryLayer):
             self.ui.activate()
 
     def handle_click(self, x: float, y: float) -> bool:
-        return self.ui.activate(x, self._canvas.height-y)
+        return self.ui.press(x, self._canvas.height-y)
 
     def _select(self, event: UIEvent) -> None:
         index = Repeater.index_of(event.target)

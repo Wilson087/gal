@@ -377,9 +377,9 @@ class TestBacklogViewer(_UIBase):
         viewer.show([{"speaker": "A", "text": "短"}])
         # 只有一条记录，max_scroll 应为 0
         viewer.handle_scroll(-5)  # 向下滚
-        self.assertEqual(viewer._scroll_offset, 0.0)
+        self.assertEqual(viewer.view.offset, 0.0)
         viewer.handle_scroll(5)  # 向上滚
-        self.assertEqual(viewer._scroll_offset, 0.0)
+        self.assertEqual(viewer.view.offset, 0.0)
 
     def test_backlog_click_outside(self) -> None:
         viewer = BacklogViewer(self._mock_batch, self._mock_group, 1280, 720)
@@ -393,8 +393,8 @@ class TestBacklogViewer(_UIBase):
         viewer = BacklogViewer(self._mock_batch, self._mock_group, 1280, 720)
         viewer.show([{"speaker": "A", "text": "test"}])
         # 点击内容区域中心
-        cx = (viewer._content_left + viewer._content_right) // 2
-        cy = (viewer._content_top + viewer._content_bottom) // 2
+        cx = viewer.view.bounds.x + viewer.view.bounds.width/2
+        cy = 720 - viewer.view.bounds.y - viewer.view.bounds.height/2
         result = viewer.handle_click(cx, cy)
         self.assertFalse(result)
         self.assertTrue(viewer.visible)  # 不关闭
@@ -636,10 +636,12 @@ class TestUIManager(_UIBase):
     def test_long_history_is_windowed(self) -> None:
         viewer = BacklogViewer(self._mock_batch, self._mock_group, 1280, 720)
         viewer.show([{"speaker": "穹", "text": str(i)} for i in range(450)])
-        self.assertLessEqual(len(viewer._entry_labels), 18)
+        self.assertLessEqual(len(viewer.view.rows), 7)
+        self.assertGreater(viewer.view.first, 440)
         viewer.handle_scroll(9999)
         viewer.update(1 / 60)
-        self.assertGreater(viewer._first_row, 440)
+        self.assertEqual(viewer.view.first, 0)
+        self.assertEqual(viewer.view.rows[0].children[1].text, "0")
 
     def test_uimanager_routes_scroll_to_backlog(self) -> None:
         ui = UIManager(
@@ -648,7 +650,6 @@ class TestUIManager(_UIBase):
             audio_manager=self._mock_audio,
             window=self._mock_window,
         )
-        ui.backlog._visible = True
-        ui.backlog._max_scroll = 100.0
+        ui.backlog.show([{"text": str(i)} for i in range(10)])
         ui._on_scroll(scroll_y=2.0)
-        self.assertGreater(ui.backlog._scroll_offset, 0)
+        self.assertLess(ui.backlog.view.offset, ui.backlog.view.maximum)
