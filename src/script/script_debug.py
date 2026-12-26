@@ -4,7 +4,18 @@
 
 构建脚本的模拟python字节码，用来调试跟踪
 
-注意：该模块重度依赖 CPython 3.13 及以上的底层机制
+:note: 该模块重度依赖 CPython 3.13 及以上的底层机制
+
+.. warning::
+        该模块即将弃用
+        
+        由于这本身是用于探索和炫技的模块，其：
+        
+        - 开发与维护难度大
+        - 过于依赖python实现和版本
+        ..
+
+        故不适合正式使用，为此该模块将不再进行维护并准备弃用
 
 @<command> x, ... 对于通常的指令
 
@@ -434,6 +445,13 @@ class Flow:
         return self._build_code_object(codes, consts)
 
 class Debugger:
+    """
+    调试器
+    ---
+
+    它可以让 python 调试器直接调试剧情脚本
+    """
+
     def __init__(self, flows: Sequence[CodeType], label_map: Mapping[str, int]) -> None:
         self.flows = flows
         self.label_map = label_map

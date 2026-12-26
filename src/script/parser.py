@@ -60,13 +60,14 @@ def parse(filepath: str, *, debug: bool = True,
         with resources.open_text(resource_path) as f:
             p = Parser(f)
             cmds = [*p.parse()]
-            if not debug:
-                return cmds, script_debug.DummyDebugger()
-            try:
-                d = p.debug_builder.debugger()
-            except Exception:
-                d = script_debug.DummyDebugger()
-            return cmds, d
+            # if not debug:
+            #     return cmds, script_debug.DummyDebugger()
+            # try:
+            #     d = p.debug_builder.debugger()
+            # except Exception:
+            #     d = script_debug.DummyDebugger()
+            # return cmds, d
+            return cmds, script_debug.DummyDebugger()
     except FileNotFoundError:
         logger.error("脚本文件不存在: %s", filepath)
         raise
