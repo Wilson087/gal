@@ -148,10 +148,11 @@ class ChoiceCommand(Command):
 
     blocking = True
 
-    def __init__(self, choices: list[tuple[str, str, str]]) -> None:
+    def __init__(self, choices: list[tuple[str, str, str]], choice_id: str = "") -> None:
         if not choices:
             raise ValueError("ChoiceCommand 至少需要一个选项")
         self.choices = choices
+        self.choice_id = choice_id
 
     def execute(self, game: Game) -> Generator[None, None, None]:
         choice_data = [

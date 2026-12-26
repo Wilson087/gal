@@ -46,7 +46,7 @@ class SaveData:
     """
 
     # 元信息
-    version: int = 2
+    version: int = 3
     timestamp: str = field(
         default_factory=lambda: datetime.datetime.now().isoformat()
     )

@@ -696,7 +696,11 @@ class Game:
         self._unlock(self.script_executor.flags)
         logger.info("场景结束，返回标题画面")
         self._return_to_title()
-        if self.script_executor.flags.get("common_clear"):
+        if self.script_executor.flags.get("sora_first_clear"):
+            self.main_menu.show_notice("穹篇第一封  ·  续借一次")
+        elif self.script_executor.flags.get("mio_first_clear"):
+            self.main_menu.show_notice("澪篇第一封  ·  空白的那一轨")
+        elif self.script_executor.flags.get("common_clear"):
             self.main_menu.show_notice("共通线已完成  ·  鉴赏内容已解锁")
 
     # ── 状态转换 ────────────────────────────────────────────
@@ -856,9 +860,10 @@ class Game:
             menu.close()
             data = self.quick_saves.load(0)
             if data and self._apply_save_data(data):
-                self.notify("已读取快速存档")
+                if data.version >= 3:
+                    self.notify("已读取快速存档")
             else:
-                self.notify("快速存档不可用")
+                self.notify("快速存档不可用或剧本不兼容")
             return
         if mode == "quit":
             menu.close()
@@ -884,6 +889,14 @@ class Game:
                 else:
                     menu.show(mode, menu.page, "请在对白或选项处保存")
                 return
+            try:
+                identity = exe.identity(exe.checkpoint)
+            except ValueError as exc:
+                if quick:
+                    self.notify(str(exc))
+                else:
+                    menu.show(mode, menu.page, str(exc))
+                return
             preview = getattr(exe.current_command, "text", "分支选择")
             history = self.ui_manager.dialog.get_history()
             if exe.waiting_choice:
@@ -893,7 +906,7 @@ class Game:
                             characters_on_screen=list(self._poses.values()), bgm_file=self._track,
                             dialogue_history=history,
                             vars={k: v for k, v in self.variable_bank.items() if isinstance(v, int)},
-                            extra_data={"preview": preview, "checkpoint": True})
+                            extra_data={"preview": preview, "checkpoint": True, "identity": identity})
             if quick:
                 self.notify("已快速保存" if self.quick_saves.save(0, data) else "快速保存失败")
                 return
@@ -912,7 +925,12 @@ class Game:
         candidate = ScriptExecutor(self, resources=self.resource_manager)
         try:
             candidate.load(data.script_file)
-            if data.extra_data.get("checkpoint"):
+            if data.version > 3:
+                return False
+            if data.version == 3:
+                index = candidate.resolve_checkpoint(data.line_index, data.extra_data.get("identity"))
+                candidate.resume_at(index, data.flags)
+            elif data.extra_data.get("checkpoint"):
                 candidate.resume_at(data.line_index, data.flags)
                 text = getattr(candidate.current_command, "text", "分支选择")
                 if text != data.extra_data.get("preview"):
@@ -926,6 +944,8 @@ class Game:
                     return False
         except (OSError, ValueError, SyntaxError):
             return False
+        if data.version < 3:
+            self.notify("旧存档无法完整核对剧情位置")
         self.events.off(Event.DIALOGUE_NEXT, self.script_executor.on_dialogue_next)
         self.script_executor = candidate
         self.events.on(Event.DIALOGUE_NEXT, candidate.on_dialogue_next)

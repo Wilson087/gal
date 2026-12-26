@@ -118,6 +118,16 @@ class TestSaveSystem(unittest.TestCase):
         self.assertEqual(loaded.version, 2)
         self.assertEqual(loaded.char_affection, {})
 
+    def test_identity_versions(self) -> None:
+        data = SaveData(extra_data={"identity": {"kind": "choice", "choice_id": "radio"}})
+        self.assertEqual(data.version, 3)
+        self.assertTrue(self.ss.save(1, data))
+        self.assertEqual(self.ss.load(1).extra_data, data.extra_data)
+        self.assertTrue(self.ss.save(2, SaveData(version=2)))
+        self.assertEqual(self.ss.load(2).version, 2)
+        self.assertFalse(self.ss.save(1, SaveData(version=4)))
+        self.assertEqual(self.ss.load(1).version, 3)
+
     # ── 5. 空槽位返回 None ───────────────────────────────────
 
     def test_load_nonexistent(self) -> None:

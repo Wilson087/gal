@@ -35,6 +35,7 @@ class Recorder:
         if event == "dialogue":
             self.lines.append(data["text"])
         if event == "scene_end":
+            assert not self.ended
             self.ended = True
 
 
@@ -57,21 +58,24 @@ def walk(decisions):
                 branch += 1
         if not exe.running:
             break
-    assert bus.ended and branch == 5
-    assert exe.flags["common_clear"] and "共通线完" in bus.lines[-1]
+    assert bus.ended and branch == 6
+    assert exe.flags["common_clear"] and any("共通线完" in line for line in bus.lines)
+    route = ("sora", "mio")[decisions[-1]]
+    assert exe.flags[route+"_first_clear"] and ("穹篇", "澪篇")[decisions[-1]] in bus.lines[-1]
+    assert ("mio_route" if route == "sora" else "sora_route") not in exe.flags
     for index, pair in enumerate([("told_sora", "trusted_mio"), ("share_ear", "sang_together"),
                                    ("kept_paper", "carried_bucket"), ("fresh_tape", "private_copy"),
                                    ("headphones_only", "tapped_back")]):
         assert exe.flags[pair[decisions[index]]]
         assert pair[1-decisions[index]] not in exe.flags
-    assert 9 <= len(bus.changes) <= 11
+    assert 10 <= len(bus.changes) <= 13
     for previous, current in zip(bus.changes, bus.changes[1:]):
         assert current[0] - previous[0] >= 10
     return len(bus.lines), sum(map(len, bus.lines))
 
 
 def test_all_paths():
-    for decisions in product((0, 1), repeat=5):
+    for decisions in product((0, 1), repeat=6):
         walk(decisions)
 
 
@@ -99,7 +103,7 @@ def test_checkpoint_before_every_choice():
             seen += 1
         elif exe.checkpoint is not None:
             exe.on_dialogue_next()
-    assert seen == 5 and game.events.ended and exe.flags["common_clear"]
+    assert seen == 6 and game.events.ended and exe.flags["common_clear"]
 
 
 def test_assets():

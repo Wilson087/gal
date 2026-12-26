@@ -23,6 +23,7 @@ from .commands import (
     ChoiceCommand,
     Command,
     DialogueCommand,
+    EndCommand,
     FlagCommand,
     HideCommand,
     IfCommand,
@@ -636,6 +637,10 @@ class Parser:
         c_t = self._lexer.next()
 
         t = self._lexer.peek()
+        choice_id = ""
+        if t.type == TokenType.LITERAL:
+            choice_id = self._lexer.next().value
+            t = self._lexer.peek()
         if t.type == TokenType.NEWLINE:
             self._lexer.next()
 
@@ -659,7 +664,7 @@ class Parser:
             script_debug.Choice(tuple(choices), c_l=c_t.location, p_ls=choice_locations)
         )
 
-        return ChoiceCommand(choices=[*choices]), t
+        return ChoiceCommand(choices=[*choices], choice_id=choice_id), t
 
     def _label(self) -> LabelCommand:
         c_t = self._lexer.next()
@@ -806,6 +811,7 @@ class Parser:
                                 yield self._if()
                             case "end":
                                 self._lexer.next()
+                                yield EndCommand()
                             case _:
                                 logger.error("第 %d 行未知指令 @%s", t.location.srow, t.value)
                                 while (bad := self._lexer.peek(None)) is not None:

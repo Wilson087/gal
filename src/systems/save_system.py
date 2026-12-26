@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 _SLOT_TEMPLATE = "slot_{:03d}.json"
 _THUMB_TEMPLATE = "slot_{:03d}_thumb.png"
-_CURRENT_VERSION = 2
+_CURRENT_VERSION = 3
 
 
 class SaveSystem:
@@ -39,7 +39,7 @@ class SaveSystem:
     特性：
     - JSON + MD5 checksum 防篡改
     - 原子写入（先写 .tmp → os.replace），中途崩溃不损坏旧存档
-    - 版本迁移（_migrate），旧版存档自动升级到最新格式
+    - 版本迁移（_migrate），旧版存档保留兼容读取路径
     - 缩略图独立 PNG 文件，不嵌入 JSON
     - 可注入存档目录，方便单元测试
     """
@@ -68,7 +68,9 @@ class SaveSystem:
             logger.error("存档槽位越界: %d (max=%d)", slot, MAX_SAVE_SLOTS)
             return False
 
-        data.version = _CURRENT_VERSION
+        # 另存旧档时保留旧格式的验证语义，只有运行时才能生成真实的节点身份。
+        if data.version > _CURRENT_VERSION:
+            return False
         data_dict = data.to_dict()
 
         # 计算 checksum
@@ -250,15 +252,14 @@ class SaveSystem:
                 "存档版本 %d 高于当前版本 %d，无法加载（请升级引擎）",
                 version, _CURRENT_VERSION,
             )
-            return raw  # 拒绝迁移，load() 中 _migrate 返回原数据
+            raise ValueError("不支持未来版本的存档")
 
         if version < 2:
             raw.setdefault("char_affection", {})
             logger.debug("存档迁移: v1 → v2 (新增 char_affection)")
 
-        # 未来: if version < 3: ...
-
-        raw["version"] = _CURRENT_VERSION
+        # 旧档没有节点身份，不能凭空补造。保留 v2 语义，不回写文件。
+        raw["version"] = max(2, version)
         return raw
 
     # ── 内部路径 ──────────────────────────────────────────

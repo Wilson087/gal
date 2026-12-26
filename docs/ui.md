@@ -92,6 +92,8 @@ module = "components/spring.py"
 
 ## 存读档列表与确认弹窗
 
+v3 的 `extra_data.preview` 仅供卡片显示，读档以独立的 `extra_data.identity` 核对节点。旧档仍按原有预览与位置校验，成功加载后提示验证局限。
+
 `[ui].slots` 与 `[ui].confirm` 可单独省略。缺省页面使用 [内置字典](../src/graphics/slots_default.py)。两张布局复用同一模态层，同时只挂载其中一张，剧情在此期间暂停。
 
 ### 存档卡片

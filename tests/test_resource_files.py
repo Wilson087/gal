@@ -99,7 +99,11 @@ class TestResourceFiles(unittest.TestCase):
         self.assertEqual(game.script_executor.current_command.text, "支线")
         saved.script_file = "common.ws"
         saved.extra_data["preview"] = "根目录"
+        self.assertFalse(game._apply_save_data(saved))
+        saved.version = 2
+        game.notify = MagicMock()
         self.assertTrue(game._apply_save_data(saved))
+        game.notify.assert_called_once()
         self.assertEqual(game.script_executor.current_command.text, "根目录")
         saved.script_file = "../scripts/common.ws"
         self.assertFalse(game._apply_save_data(saved))

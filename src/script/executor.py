@@ -6,6 +6,8 @@ Script Executor — 生成器驱动的脚本执行器
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from pathlib import Path
 from typing import Any, Generator
@@ -16,6 +18,7 @@ from .commands import (
     ChoiceCommand,
     Command,
     DialogueCommand,
+    EndCommand,
     IfCommand,
     JumpCommand,
     LabelCommand,
@@ -36,6 +39,8 @@ class ScriptExecutor:
         self._game: Any = game
         self._commands: list[Command] = []
         self.filepath = ""
+        self._revision = self._flow = ""
+        self._choices: dict[str, int] = {}
         self._pc: int = 0
         self._labels: dict[str, int] = {}
         self._current: Generator[None, None, None] | None = None
@@ -79,9 +84,24 @@ class ScriptExecutor:
         self._flags.clear()
         self._waiting_dialogue = False
 
+        self._choices.clear()
         for idx, cmd in enumerate(self._commands):
             if isinstance(cmd, LabelCommand):
+                if cmd.label in self._labels:
+                    raise ValueError(f"重复标签 {cmd.label}")
                 self._labels[cmd.label] = idx
+            elif isinstance(cmd, ChoiceCommand) and cmd.choice_id:
+                if cmd.choice_id in self._choices:
+                    raise ValueError(f"重复选择编号 {cmd.choice_id}")
+                self._choices[cmd.choice_id] = idx
+
+        # 语义版本忽略注释与空行。流程版本允许补写对白，但不允许流程或舞台指令改变。
+        def digest(commands: list[Command]) -> str:
+            records = [(type(c).__name__, vars(c)) for c in commands]
+            return hashlib.sha256(json.dumps(records, sort_keys=True).encode()).hexdigest()
+
+        self._revision = digest(self._commands)
+        self._flow = digest([c for c in self._commands if not isinstance(c, DialogueCommand)])
 
         logger.debug(
             "脚本已加载: %s (%d 命令, %d 标签)",
@@ -113,6 +133,35 @@ class ScriptExecutor:
     def can_resume(self, index: int) -> bool:
         return 0 <= index < len(self._commands) and isinstance(
             self._commands[index], (DialogueCommand, ChoiceCommand))
+
+    def identity(self, index: int) -> dict[str, object]:
+        if not self.can_resume(index):
+            raise ValueError("无效存档节点")
+        command = self._commands[index]
+        result: dict[str, object] = dict(script=self.filepath, revision=self._revision,
+                                        flow=self._flow, index=index, kind="dialogue")
+        if isinstance(command, ChoiceCommand):
+            options = []
+            for _, action, target in command.choices:
+                if target not in self._labels:
+                    raise ValueError(f"选择目标不存在 {target}")
+                options.append(dict(id=target, action=action, target=target))
+            result.update(kind="choice", choice_id=command.choice_id, options=options)
+        return result
+
+    def resolve_checkpoint(self, index: int, saved: object) -> int:
+        """同版必须严格匹配。仅流程未变、编号唯一的选择可跨对白修订重定位。"""
+        if not isinstance(saved, dict) or saved.get("index") != index:
+            raise ValueError("存档位置与节点不符")
+        if saved.get("revision") == self._revision:
+            if saved == self.identity(index):
+                return index
+        elif (isinstance(saved.get("revision"), str) and len(saved["revision"]) == 64
+              and isinstance(saved.get("choice_id"), str) and saved["choice_id"] in self._choices):
+            new_index = self._choices[saved["choice_id"]]
+            if dict(saved, revision=self._revision, index=new_index) == self.identity(new_index):
+                return new_index
+        raise ValueError("剧本版本或选择结构不兼容")
 
     def resume_at(self, index: int, flags: dict[str, bool]) -> None:
         if not self.can_resume(index):
@@ -175,6 +224,11 @@ class ScriptExecutor:
                 self._pc += 1
                 continue
 
+            # 旧调试器没有为 @end 生成调试指令。
+            if isinstance(cmd, EndCommand):
+                self.running = False
+                self._game.events.emit("scene_end")
+                return
             self._debugger.next()
 
             if cmd.blocking:
