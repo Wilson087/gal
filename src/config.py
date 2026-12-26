@@ -66,6 +66,8 @@ class AppConfig:
     preview_text: str = "在这里预览对白文字与背景的显示效果。"
     title_layout: str | None = None
     settings_layout: str | None = None
+    slots_layout: str | None = None
+    confirm_layout: str | None = None
     ui_module: Path | None = None
 
     @classmethod
@@ -77,5 +79,6 @@ class AppConfig:
             menu_sound=project.menu_sound, preview_speaker=project.preview_speaker,
             preview_text=project.preview_text,
             title_layout=project.title_layout, settings_layout=project.settings_layout,
+            slots_layout=project.slots_layout, confirm_layout=project.confirm_layout,
             ui_module=project.ui_module,
         )

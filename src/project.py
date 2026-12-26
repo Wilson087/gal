@@ -27,6 +27,8 @@ class Project:
     packages: dict[str, tuple[str, ...]]
     title_layout: str | None = None
     settings_layout: str | None = None
+    slots_layout: str | None = None
+    confirm_layout: str | None = None
     ui_module: Path | None = None
 
     @property
@@ -54,8 +56,8 @@ class Project:
             return tuple(relative_name(p) for p in values)
 
         ui = data.get("ui", {})
-        if not isinstance(ui, dict) or set(ui) - {"title", "module", "settings"}:
-            raise ValueError("[ui] 只支持 title、settings 和 module")
+        if not isinstance(ui, dict) or set(ui) - {"title", "module", "settings", "slots", "confirm"}:
+            raise ValueError("[ui] 只支持 title、settings、slots、confirm 和 module")
         if not all(isinstance(v, str) for v in ui.values()):
             raise ValueError("[ui] 的值必须是路径字符串")
         module = None
@@ -75,6 +77,8 @@ class Project:
             root=root, ui_module=module,
             title_layout=relative_name(ui["title"]) if "title" in ui else None,
             settings_layout=relative_name(ui["settings"]) if "settings" in ui else None,
+            slots_layout=relative_name(ui["slots"]) if "slots" in ui else None,
+            confirm_layout=relative_name(ui["confirm"]) if "confirm" in ui else None,
             title=title, subtitle=text("subtitle"),
             entry=relative_name(text("entry", "common.ws")),
             backgrounds=paths("game.backgrounds", game.get("backgrounds", ["images/bg/title.png"])),

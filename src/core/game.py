@@ -167,7 +167,8 @@ class Game:
             self.config.width // 2 - 175, self.config.height - 72, 350, 44, 20, color=(49, 70, 103))
         self._notice_time = 0.0
         self.back_button = BackButton(self.config.width, self.config.height)
-        self.story_menu = StoryMenu(self.layers.batch, self.save_system, self._story_action)
+        self.story_menu = StoryMenu(self.layers.batch, self.save_system, self._story_action,
+                                    self.config.width, self.config.height)
         self.events.on("story_menu", self.open_story_menu)
         self._scene_fade = pyglet.shapes.Rectangle(
             0, 0, self.config.width, self.config.height, color=(255, 249, 250),
@@ -243,6 +244,8 @@ class Game:
         )
         self.ui_manager.settings.configure(
             self.resource_manager, self.config.settings_layout, register_ui)
+        self.story_menu.configure(self.resource_manager, self.config.slots_layout,
+                                  self.config.confirm_layout, register_ui)
         self.register("main_menu", self.main_menu)
         logger.info("MainMenu 已初始化")
 
@@ -307,7 +310,10 @@ class Game:
             dt: delta 时间（秒）。
         """
         self._notice_time = max(0, self._notice_time - dt)
-        if self._paused or self.story_menu.mode:
+        if self._paused:
+            return
+        if self.story_menu.mode:
+            self.story_menu.ui.update(dt)
             return
 
         if self._fade_remaining > 0:
@@ -421,6 +427,7 @@ class Game:
         """鼠标移动 — 按状态分发（由 GameWindow 直接调用，不走 EventBus）。"""
         self.back_button.motion(x, y)
         if self.story_menu.mode:
+            self.story_menu.motion(x, y)
             return
         if self.ui_manager.settings.visible:
             self.ui_manager.settings.motion(x, y)
@@ -943,9 +950,9 @@ class Game:
             self.audio.shutdown()
         if self.ui_manager.settings.visible:
             self.ui_manager.settings.dispose()
+        self.story_menu.close()
         if self.resource_manager is not None:
             self.resource_manager.shutdown()
-        self.story_menu.close()
         self._notice.delete()
         self._notice_bg.delete()
         self.back_button.delete()

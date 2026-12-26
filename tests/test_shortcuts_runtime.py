@@ -45,6 +45,30 @@ def test_shortcut_dispatch():
                 press(symbol, 0)
                 assert menu.mode == action
                 press(key.ESCAPE, 0)
+            press(key.F2, 0)
+            game.on_click(255, 460)
+            assert game.save_system.load(1).line_index == saved
+            game.handle_mouse_motion(575, 478)
+            game.update(.05)
+            window.on_draw()
+            assert menu.ui.hover is not None
+            game.on_click(575, 478)
+            assert menu.deleting
+            press(key.ESCAPE, 0)
+            assert menu.mode == "save" and not menu.deleting
+            press(key.ESCAPE, 0)
+            press(key.F3, 0)
+            game.on_click(255, 460)
+            assert menu.confirm == 1
+            game.on_click(720, 285)
+            game.update(.05)
+            game.update(.05)
+            assert game.script_executor.checkpoint == saved and not menu.mode
+            press(key.F3, 0)
+            game.on_click(575, 478)
+            game.on_click(720, 285)
+            assert menu.mode == "load" and not game.save_system.list_slots()
+            press(key.ESCAPE, 0)
             press(key.F5, 0)
             assert ui.backlog.visible
             press(key.PAGEDOWN, 0)

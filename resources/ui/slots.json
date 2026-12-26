@@ -1,0 +1,39 @@
+{
+  "styles": {
+    "pageButton": {"y": 468, "width": 108, "height": 42, "radius": 16, "size": 13, "bold": true, "background": "#149BAF", "foreground": "#FFFFFF"}
+  },
+  "root": {
+    "type": "Panel", "style": {"background": "#314667", "opacity": 152},
+    "children": [
+      {
+        "type": "Panel", "style": {"x": 165, "y": 89, "width": 950, "height": 542, "background": "#FFFDFC", "radius": 30},
+        "children": [
+          {"type": "Label", "style": {"x": 46, "y": 24, "width": 500, "height": 56, "align": "left", "foreground": "#E45285", "size": 21, "bold": true}, "props": {"text": {"bind": "title"}}},
+          {"type": "Label", "id": "page", "style": {"x": 732, "y": 24, "width": 172, "height": 56, "align": "right", "foreground": "#52728F", "size": 14, "bold": true}, "props": {"text": {"bind": "page"}}},
+          {"type": "Ribbon", "style": {"x": 45, "y": 93, "width": 860, "height": 3}, "props": {"start": "#F49FB7", "end": "#82D3D7"}},
+          {
+            "type": "SlotGrid", "style": {"x": 45, "y": 121, "width": 860, "height": 336},
+            "layout": {"type": "Grid", "columns": 2, "gap": 18},
+            "props": {
+              "capacity": 6,
+              "card": {
+                "type": "Button", "style": {"radius": 16, "background": "#E7F4F7", "highlight": "#FCE1EA"},
+                "events": {"click": "choose"},
+                "children": [
+                  {"type": "Panel", "style": {"x": 18, "y": 14, "width": 56, "height": 33, "radius": 12, "background": "#FFFFFF"},
+                   "children": [{"type": "Label", "style": {"size": 14, "bold": true, "foreground": "#128699"}, "props": {"text": {"bind": "number"}}}]},
+                  {"type": "Label", "style": {"x": 88, "y": 14, "width": 225, "height": 33, "size": 13, "align": "left", "foreground": "#197A8A"}, "props": {"text": {"bind": "time"}}},
+                  {"type": "Label", "style": {"x": 22, "y": 52, "width": 377, "height": 32, "size": 13, "align": "left"}, "props": {"text": {"bind": "preview"}}},
+                  {"type": "DeleteButton", "visible": {"bind": "occupied"}, "style": {"x": 333, "y": 14, "width": 70, "height": 34, "radius": 15, "background": "#FFE3EB", "foreground": "#A7264E", "highlight": "#C4305C", "size": 12}, "props": {"text": "删除"}, "events": {"click": "delete"}}
+                ]
+              }
+            }
+          },
+          {"type": "Button", "style": {"extends": "pageButton", "x": 45}, "props": {"text": "上一页"}, "events": {"click": "previous"}},
+          {"type": "Label", "id": "message", "style": {"x": 160, "y": 468, "width": 630, "height": 42, "foreground": "#52728F", "size": 13}, "props": {"text": {"bind": "message"}}},
+          {"type": "Button", "style": {"extends": "pageButton", "x": 797}, "props": {"text": "下一页"}, "events": {"click": "next"}}
+        ]
+      }
+    ]
+  }
+}

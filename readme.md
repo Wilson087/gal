@@ -54,6 +54,7 @@
 │   │   ├── layer.py           # LayerManager — 6 层渲染 + 淡入淡出
 │   │   ├── ui.py              # UIManager — 对话框 / 选项 / 回看 / 设置路由
 │   │   ├── settings.py        # 设置分页与偏好绑定
+│   │   ├── slots.py           # 存读档分页、删除与确认框
 │   │   ├── gallery.py         # 鉴赏模式 — CG 画廊 / 音乐欣赏 / 立绘鉴赏
 │   │   └── main_menu.py       # 主菜单 — 图形化按钮 + 键盘/鼠标交互
 │   ├── script/
@@ -292,7 +293,7 @@ audio.resume_all()
 
 ### UI 模块
 
-主菜单与[设置分页](resources/ui/settings.json)已使用独立的 [UI 运行时](src/ui/)。[标题布局](resources/ui/title.json) 通过项目资源管理器加载，[项目组件](components/spring.py) 负责双语按钮、花瓣、Logo、遮罩和菜单布局。未配置 UI 的项目使用内置字典菜单。未配置设置布局时加载内置字典。剧情、存档和鉴赏仍由原来的界面处理。详见 [扩展接口与布局示例](docs/ui.md)。
+[主菜单](resources/ui/title.json)、[设置分页](resources/ui/settings.json)、[存读档列表](resources/ui/slots.json)和[确认弹窗](resources/ui/confirm.json)均使用 [UI 运行时](src/ui/)。项目资源管理器读取布局，[项目组件](components/spring.py) 提供双语按钮、花瓣、Logo 和渐变装饰等。各布局可分别省略，缺省时使用引擎内置字典。剧情和鉴赏仍由原来的界面处理。详见 [扩展接口与布局示例](docs/ui.md)。
 
 **请只运行可信项目**。配置了 `[ui].module` 的项目启动时会运行指定的 Python 模块。普通 JSON 布局只使用已注册的名字。
 
@@ -303,6 +304,7 @@ audio.resume_all()
 | `ChoiceMenu` | 垂直按钮列表 + 键盘上下/回车 + 鼠标悬停高亮 + 选中 emit 事件 |
 | `BacklogViewer` | 全屏半透明遮罩 + 滚轮滚动 + 点击空白关闭 |
 | `SettingsPanel` | BGM/Voice/SE 音量滑块 + 文本速度滑块 + 菜单遮罩滑块 + 全屏切换 |
+| `StoryMenu` | 存读档、删除、关于和操作确认 |
 | `UIManager` | 事件路由（settings > backlog > choice > dialog） |
 
 - 百分比定位，分辨率无关。

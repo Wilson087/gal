@@ -1,15 +1,17 @@
-# 用 JSON 和 Python 编写标题与设置界面
+# 用 JSON 和 Python 编写游戏界面
 
-《春日来信》在 [game.toml](../game.toml) 中声明了[标题布局](../resources/ui/title.json)、[设置布局](../resources/ui/settings.json) 和一个 [项目扩展](../components/spring.py)。其他项目可以省略整个 `[ui]`，使用引擎提供的字典菜单，也可以只提供 JSON。
+《春日来信》在 [game.toml](../game.toml) 中声明了[标题布局](../resources/ui/title.json)、[设置布局](../resources/ui/settings.json)、[存读档列表](../resources/ui/slots.json)、[确认弹窗](../resources/ui/confirm.json) 和一个 [项目扩展](../components/spring.py)。其他项目可以省略整个 `[ui]`，使用引擎提供的字典菜单，也可以只提供 JSON。
 
 ```toml
 [ui]
 title = "ui/title.json"
 settings = "ui/settings.json"
+slots = "ui/slots.json"
+confirm = "ui/confirm.json"
 module = "components/spring.py"
 ```
 
-`title` 和 `settings` 相对项目的 `resources/`，由资源管理器读取。`module` 相对项目根目录，必须是资源目录外的 Python 文件。**只运行可信项目**。启动项目会执行指定模块的顶层 Python 代码及其 `register(ui)`，具有游戏进程的权限。仅预览或构建 WPK 不会导入扩展。JSON 不能指定要导入的 Python 文件或执行代码字符串。
+四个布局文件的路径均相对项目的 `resources/`，由资源管理器读取。`module` 相对项目根目录，必须是资源目录外的 Python 文件。**只运行可信项目**。启动项目会执行指定模块的顶层 Python 代码及其 `register(ui)`，具有游戏进程的权限。仅预览或构建 WPK 不会导入扩展。JSON 不能指定要导入的 Python 文件或执行代码字符串。
 
 ## 一份只使用内置组件的布局
 
@@ -51,7 +53,8 @@ module = "components/spring.py"
 - 内置组件有 `Container`、`Panel`、`Label`、`Image`、`Button`、`Slider` 和 `Toggle`。图片的 `src` 可为资源路径或候选路径数组，`fit` 支持 `cover` 和 `contain`。
 - 内置布局有 `Absolute`（默认）、`Vertical`、`Horizontal`、`Grid` 和 `Stack`。网格按 `columns` 等分，叠放铺满容器。后绘制的可交互组件优先命中。
 - 标题页提供 `title`、`subtitle`、`backgrounds`、`overlay` 四个绑定值。可用动作有 `new_game`、`load_game`、`cg_gallery`、`music_room`、`character_viewer`、`settings`、`quit`。提供 `id="notice"` 的 Label 可接收引擎短提示。
-- 项目扩展文件在窗口初始化时执行一次。标题与设置使用独立的运行实例；配置了项目设置布局时，`register(ui)` 也会对设置实例调用一次。避免在注册回调中执行一次性的全局副作用。重新进入页面时会重新读取 JSON。编辑 Python 扩展后需重启。
+- 项目扩展文件在窗口初始化时执行一次。标题页和设置页各有一个运行实例，存读档与弹窗共用第三个实例。配置了项目布局的实例会各自调用一次 `register(ui)`。避免在注册回调中执行一次性的全局副作用。重新进入页面时会重新读取 JSON。编辑 Python 扩展后需重启。
+- `Panel` 的 `opacity` 控制自身底色的不透明度，范围为 0 到 255，不影响子组件。节点的 `visible` 和 `enabled` 支持布尔值或 `{"bind": "名称"}`。通过 `set_value` 改变这两个标志时，运行时重新布局并更新可交互区域。
 
 ## 设置分页
 
@@ -80,6 +83,30 @@ module = "components/spring.py"
 - `DialoguePreview` 绑定 `speaker`、`preview`、`opacity`，`KeyboardDiagram` 使用 `{"help":"help"}` 事件关联顶部提示。
 - 按钮可绑定 `fullscreen`、`back`、`reset`、`title`、`quit`。根容器直属的 `id="return_title"` 控件只在剧情中显示。`back` 与 `fullscreen` 也可作为文字绑定。
 - 可拖动组件设置 `draggable = True`，由 `press`、`drag`、`cancel_drag` 派发按下、拖动与释放事件。切页、卸载、失焦会释放捕获。需要连续悬停坐标的组件设置 `tracks_pointer = True` 并处理 `move` 和 `leave`。
+
+## 存读档列表与确认弹窗
+
+`[ui].slots` 与 `[ui].confirm` 可单独省略。缺省页面使用 [内置字典](../src/graphics/slots_default.py)。两张布局复用同一模态层，同时只挂载其中一张，剧情在此期间暂停。
+
+### 存档卡片
+
+[slots.json](../resources/ui/slots.json) 提供 `title`、`page` 和 `message` 三个文字绑定。页码根据容量计算，在挂载后更新。翻页和退出使用 `previous`、`next`、`back` 动作。
+
+- 布局包含一个没有子项的 `SlotGrid`，在其 `layout` 上配置网格列数与间距，`props.capacity` 决定每页槽位数，默认为 6。尾页自动填充不可交互的空位。调整容量不会改变存档编号。第 100 格对应后端的 0 号，快速存档独立存放。
+- `props.card` 是每格重复构建的独立组件文档，可在内部定义自己的 `styles` 和 `root`。卡片共享整页的组件 ID 空间，重复模板里请省略固定 ID。每格可绑定 `number`、`time`、`preview` 和布尔值 `occupied`。损坏的存档仍属于已占用。
+- 卡片的点击动作是 `choose`。内部的 `DeleteButton` 使用 `"visible": {"bind": "occupied"}` 和 `"events": {"click": "delete"}`，单独消费鼠标点击，不参加键盘导航。删除始终需要二次确认。
+
+### 弹窗
+
+[confirm.json](../resources/ui/confirm.json) 绑定 `title`、`question`、`info`、`warning` 和确认按钮的 `caption`。通过以下布尔值决定哪些组件显示。
+
+| 绑定 | 显示条件 |
+| --- | --- |
+| `about` / `prompt` | 关于页 / 需要确认的对话框 |
+| `normal` / `deleting` | 普通确认 / 删除确认 |
+| `detailed` / `simple` | 有存档摘要 / 无存档摘要 |
+
+取消或关闭用 `back`，确认用 `accept`。建议把取消按钮排在确认按钮之前，让第一次 Tab 选中取消。仅悬停时直接按回车会取消。覆盖、读取和删除普通存档时，若文件在确认期间被替换，操作会中止并刷新原页。
 
 ## 自定义组件和布局
 

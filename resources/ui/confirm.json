@@ -1,0 +1,26 @@
+{
+  "styles": {
+    "action": {"y": 224, "width": 196, "height": 54, "radius": 18, "size": 14, "bold": true, "background": "#149BAF", "foreground": "#FFFFFF"},
+    "detail": {"height": 32, "size": 13, "foreground": "#52728F"}
+  },
+  "root": {
+    "type": "Panel", "style": {"background": "#314667", "opacity": 152},
+    "children": [
+      {
+        "type": "Panel", "style": {"x": 248, "y": 180, "width": 784, "height": 326, "background": "#FFFDFC", "radius": 30},
+        "children": [
+          {"type": "Label", "style": {"x": 44, "y": 18, "width": 696, "height": 48, "align": "left", "foreground": "#E45285", "size": 18, "bold": true}, "props": {"text": {"bind": "title"}}},
+          {"type": "Ribbon", "style": {"x": 44, "y": 76, "width": 696, "height": 3}, "props": {"start": "#F49FB7", "end": "#82D3D7"}},
+          {"type": "Label", "visible": {"bind": "simple"}, "style": {"y": 126, "height": 44, "size": 18, "bold": true}, "props": {"text": {"bind": "question"}}},
+          {"type": "Label", "visible": {"bind": "detailed"}, "style": {"y": 92, "height": 44, "size": 18, "bold": true}, "props": {"text": {"bind": "question"}}},
+          {"type": "Label", "style": {"extends": "detail", "y": 140}, "props": {"text": {"bind": "info"}}},
+          {"type": "Label", "style": {"extends": "detail", "y": 175, "foreground": "#C4305C"}, "props": {"text": {"bind": "warning"}}},
+          {"type": "Button", "visible": {"bind": "prompt"}, "style": {"extends": "action", "x": 173, "foreground": "#356374", "background": "#E4F2F6", "highlight": "#149BAF"}, "props": {"text": "取消"}, "events": {"click": "back"}},
+          {"type": "Button", "visible": {"bind": "normal"}, "style": {"extends": "action", "x": 416}, "props": {"text": {"bind": "caption"}}, "events": {"click": "accept"}},
+          {"type": "Button", "visible": {"bind": "deleting"}, "style": {"extends": "action", "x": 416, "background": "#C4305C", "highlight": "#A7264E"}, "props": {"text": {"bind": "caption"}}, "events": {"click": "accept"}},
+          {"type": "Button", "visible": {"bind": "about"}, "style": {"extends": "action", "x": 294}, "props": {"text": "关闭"}, "events": {"click": "back"}}
+        ]
+      }
+    ]
+  }
+}
