@@ -75,6 +75,9 @@ class Container(Component):
         self.keep_focus = keep_focus
         self.children: list[Component] = []
 
+    def populate(self, build: Callable[[Mapping[str, object], Mapping[str, object]], Component]) -> None:
+        """声明的子节点构建完毕后，容器可在挂载前追加动态子树。"""
+
     def add(self, child: Component) -> None:
         parent: Component | None = self
         while parent is not None:
@@ -87,6 +90,30 @@ class Container(Component):
         self.children.append(child)
 
 
+class Repeater(Container):
+    """按数据行构建模板子树，布局与其他容器相同。"""
+
+    def __init__(self, items: list[dict[str, object]], template: dict[str, object]):
+        super().__init__()
+        if not isinstance(items, list) or not isinstance(template, dict):
+            raise ValueError("Repeater 需要 items 列表和 template 组件文档")
+        self.items, self.template = items, template
+
+    def populate(self, build: Callable[[Mapping[str, object], Mapping[str, object]], Component]) -> None:
+        if self.children:
+            raise ValueError("Repeater 只能通过 template 生成子项")
+        for row in self.items:
+            self.add(build(self.template, row))
+
+    @staticmethod
+    def index_of(target: Component) -> int:
+        while target.parent is not None:
+            if isinstance(target.parent, Repeater):
+                return target.parent.children.index(target)
+            target = target.parent
+        raise ValueError("组件不在 Repeater 内")
+
+
 class Panel(Container):
     def __init__(self, background: str = "#FFFFFF", radius: float = 0, opacity: int = 255):
         super().__init__()
@@ -96,6 +123,12 @@ class Panel(Container):
             raise ValueError("opacity 必须为 0 到 255 的整数")
         self.opacity = opacity
 
+    def on_binding(self, prop: str, value: object) -> None:
+        if prop == "opacity":
+            if type(value) is not int or not 0 <= value <= 255:
+                raise ValueError("opacity 必须为 0 到 255 的整数")
+            self.opacity = value
+
     def draw(self) -> Iterable[Primitive]:
         yield Fill(self.bounds, self.background, self.radius, self.opacity)
 
@@ -103,7 +136,7 @@ class Panel(Container):
 class Label(Component):
     def __init__(self, text: str, foreground: str = "#314667", size: float = 15,
                  font: str = "Microsoft YaHei", bold: bool = False,
-                 align: Literal["left", "center", "right"] = "center"):
+                 align: Literal["left", "center", "right"] = "center", wrap: bool = False):
         super().__init__()
         if not isinstance(text, str):
             raise ValueError("text 必须为字符串")
@@ -111,7 +144,7 @@ class Label(Component):
         self.size, self.font, self.bold = size, font, bold
         if align not in ("left", "center", "right"):
             raise ValueError("align 必须为 left、center 或 right")
-        self.align = align
+        self.align, self.wrap = align, wrap
 
     def on_binding(self, prop: str, value: object) -> None:
         if prop == "text" and isinstance(value, str):
@@ -124,8 +157,9 @@ class Label(Component):
     def draw(self) -> Iterable[Primitive]:
         b = self.bounds
         x = b.x + {"left": 0, "center": .5, "right": 1}[self.align] * b.width
-        yield Text(self.text, x, b.y+b.height/2, self.foreground,
-                   self.size, self.font, align=self.align, bold=self.bold)
+        yield Text(self.text, x, b.y if self.wrap else b.y+b.height/2, self.foreground,
+                   self.size, self.font, align=self.align, bold=self.bold,
+                   width=max(1, round(b.width)) if self.wrap else None)
 
 
 class Image(Component):

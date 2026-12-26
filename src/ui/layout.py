@@ -68,14 +68,21 @@ class Stack(Layout):
 class Linear(Layout):
     horizontal = False
 
-    def __init__(self, gap: float = 0):
+    def __init__(self, gap: float = 0, center: bool = False):
         self.gap = pixels(gap, 0)
+        self.center = center
 
     def calculate(self, bounds: Rect, children: Sequence[Box]) -> list[Rect]:
         result = []
         x, y = bounds.x, bounds.y
-        for child in children:
-            size = child.resolve(bounds)
+        sizes = [child.resolve(bounds) for child in children]
+        if self.center and sizes:
+            spacing = (len(sizes) - 1) * self.gap
+            if self.horizontal:
+                x += (bounds.width - sum(s.width for s in sizes) - spacing) / 2
+            else:
+                y += (bounds.height - sum(s.height for s in sizes) - spacing) / 2
+        for size in sizes:
             result.append(Rect(x, y, size.width, size.height))
             if self.horizontal:
                 x += size.width + self.gap

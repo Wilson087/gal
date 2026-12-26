@@ -32,6 +32,7 @@ class Text:
     align: Literal["left", "center", "right"] = "center"
     bold: bool = False
     opacity: int = 255
+    width: int | None = None  # 指定宽度时从顶部开始按字符换行。
 
 
 @dataclass(frozen=True, slots=True)

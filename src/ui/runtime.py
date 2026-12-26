@@ -7,7 +7,7 @@ from pathlib import Path
 import runpy
 from typing import Protocol
 
-from .component import Button, Component, Container, Image, Label, Panel, UIEvent
+from .component import Button, Component, Container, Image, Label, Panel, Repeater, UIEvent
 from .controls import Slider, Toggle
 from .layout import Absolute, Box, Grid, Horizontal, Layout, Rect, Stack, Vertical
 from .render import Renderer
@@ -56,7 +56,7 @@ class UIRuntime:
         self.components = Registry[type[Component]]()
         self.layouts = Registry[type[Layout]]()
         self.actions = Registry[Callable[[UIEvent], None]]()
-        for kind in (Container, Panel, Button, Label, Image, Slider, Toggle):
+        for kind in (Container, Panel, Button, Label, Image, Slider, Toggle, Repeater):
             self.components.register(kind.__name__, kind)
         for layout in (Absolute, Stack, Horizontal, Vertical, Grid):
             self.layouts.register(layout.__name__, layout)
@@ -94,6 +94,9 @@ class UIRuntime:
             if "extends" in data:
                 return style(data.pop("extends"), seen) | data
             return data
+
+        def build_child(document: Mapping[str, object], values: Mapping[str, object]) -> Component:
+            return self.build(document, **_mapping(values))
 
         def node(raw: object, location: str) -> Component:
             try:
@@ -146,6 +149,7 @@ class UIRuntime:
                         raise ValueError("children 必须是列表")
                     for i, child in enumerate(children):
                         item.add(node(child, f"{location}.children[{i}]"))
+                    item.populate(build_child)
                 if data:
                     raise ValueError(f"不支持的字段: {', '.join(data)}")
                 return item
@@ -320,12 +324,14 @@ class UIRuntime:
             else:
                 self._focus(targets[max(0, min(len(targets)-1, current + direction))])
 
-    def activate(self, x: float | None = None, y: float | None = None) -> None:
+    def activate(self, x: float | None = None, y: float | None = None) -> bool:
+        """返回点击是否被消费，供叠放页面决定是否继续分发。"""
         target = self._hit(x, y) if x is not None and y is not None else self.focus
         if target is None:
-            return
+            return False
         event = UIEvent("click", target, x, y)
         while target is not None:
             if target.handle_event(event):
-                break
+                return True
             target = target.parent
+        return False

@@ -211,3 +211,54 @@ def test_bound_flags_update_layout_focus_and_hit_testing():
     assert ui.focus is None and ui.by_id["lower"].bounds.y == 0
     with pytest.raises(ValueError, match="布尔值"):
         ui.set_value("shown", 1)
+
+
+def test_repeater_builds_independent_rows_and_consumes_only_actual_hits():
+    from src.ui import Repeater
+    ui = UIRuntime(MemoryRenderer())
+    selected = []
+    ui.actions.register("choose", lambda event: selected.append(Repeater.index_of(event.target)))
+    rows = [{"name": "甲"}, {"name": "乙"}]
+    tree = ui.build({"type": "Repeater", "layout": {"type": "Vertical", "gap": 10, "center": True},
+                     "props": {"items": {"bind": "rows"}, "template": {
+                         "type": "Container", "style": {"height": 50}, "children": [
+                             {"type": "Button", "props": {"text": {"bind": "name"}},
+                              "events": {"click": "choose"}}]}}}, rows=rows)
+    ui.show(tree, FRAME)
+    assert tree.children[0].bounds == Rect(0, 125, 640, 50)
+    assert tree.children[1].children[0].text == "乙"
+    assert not ui.activate(320, 180)
+    assert ui.activate(320, 190)
+    assert selected == [1]
+    ui.hide()
+    assert not ui.activate(320, 190)
+
+
+def test_wrapped_label_and_bound_panel_opacity():
+    renderer = MemoryRenderer()
+    ui = UIRuntime(renderer)
+    tree = ui.build({"type": "Panel", "props": {"opacity": {"bind": "alpha"}}, "children": [
+        {"type": "Label", "style": {"width": "75%", "y": 16, "wrap": True, "align": "left"},
+         "props": {"text": "连续的中文对白"}}]}, alpha=255)
+    ui.show(tree, FRAME)
+    ui.set_value("alpha", 100)
+    ui.update(0)
+    assert renderer.frames[0][0].opacity == 100
+    assert renderer.frames[1][0].width == 480
+    assert renderer.frames[1][0].y == 16
+
+
+def test_custom_container_populates_registered_components_before_mount():
+    class Counter(Container):
+        def populate(self, build):
+            self.add(build({"type": "Row", "props": {"text": {"bind": "value"}}},
+                           {"value": str(len(self.children))}))
+
+    ui = UIRuntime(MemoryRenderer())
+    ui.components.register("Counter", Counter)
+    ui.components.register("Row", Label)
+    tree = ui.build({"type": "Counter", "children": [{"type": "Panel"}]})
+    ui.show(tree, FRAME)
+    assert tree.children[1].text == "1"
+    assert tree.children[1].parent is tree
+    assert len(ui.nodes) == 3

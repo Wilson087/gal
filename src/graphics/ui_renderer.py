@@ -61,7 +61,9 @@ class PygletRenderer:
             return label(desc.text, x=desc.x, y=self.height-desc.y,
                          font_name=desc.font, font_size=desc.size,
                          weight="bold" if desc.bold else "normal",
-                         anchor_x=desc.align, anchor_y="center", color=(*desc.color, desc.opacity),
+                         anchor_x=desc.align, anchor_y="top" if desc.width else "center",
+                         width=desc.width, multiline=desc.width is not None,
+                         color=(*desc.color, desc.opacity),
                          batch=self.batch, group=group)
         if isinstance(desc, Ellipse):
             shape = shapes.Ellipse(desc.x, self.height-desc.y, desc.rx, desc.ry,
@@ -104,7 +106,8 @@ class PygletRenderer:
             obj.color = new.color
             return True
         if isinstance(old, Text) and isinstance(new, Text):
-            if (old.font, old.size, old.align, old.bold) != (new.font, new.size, new.align, new.bold):
+            if (old.font, old.size, old.align, old.bold, old.width) != (
+                    new.font, new.size, new.align, new.bold, new.width):
                 return False
             if old.text != new.text:
                 if not isinstance(obj, Label):
