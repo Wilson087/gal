@@ -16,6 +16,7 @@ confirm = "ui/confirm.json"
 dialogue = "ui/dialogue.json"
 choices = "ui/choices.json"
 backlog = "ui/backlog.json"
+music = "ui/music.json"
 module = "components/spring.py"  # 项目中的可信 Python 代码，独立于资源包
 
 # 仅供开发工具使用。每个包可选取资源目录下的文件或子目录。

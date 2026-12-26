@@ -1,6 +1,6 @@
 # 用 JSON 和 Python 编写游戏界面
 
-《春日来信》在 [game.toml](../game.toml) 中声明了[标题布局](../resources/ui/title.json)、[设置布局](../resources/ui/settings.json)、[存读档列表](../resources/ui/slots.json)、[确认弹窗](../resources/ui/confirm.json)、[剧情对话框](../resources/ui/dialogue.json)、[剧情选项](../resources/ui/choices.json)、[历史回看](../resources/ui/backlog.json) 和一个 [项目扩展](../components/spring.py)。其他项目可以省略整个 `[ui]`，使用引擎提供的字典菜单，也可以只提供 JSON。
+《春日来信》在 [game.toml](../game.toml) 中声明了[标题布局](../resources/ui/title.json)、[设置布局](../resources/ui/settings.json)、[存读档列表](../resources/ui/slots.json)、[确认弹窗](../resources/ui/confirm.json)、[剧情对话框](../resources/ui/dialogue.json)、[剧情选项](../resources/ui/choices.json)、[历史回看](../resources/ui/backlog.json)、[音乐鉴赏](../resources/ui/music.json) 和一个 [项目扩展](../components/spring.py)。其他项目可以省略整个 `[ui]`，使用引擎提供的字典菜单，也可以只提供 JSON。
 
 ```toml
 [ui]
@@ -11,6 +11,7 @@ confirm = "ui/confirm.json"
 dialogue = "ui/dialogue.json"
 choices = "ui/choices.json"
 backlog = "ui/backlog.json"
+music = "ui/music.json"
 module = "components/spring.py"
 ```
 
@@ -56,7 +57,7 @@ module = "components/spring.py"
 - 内置组件有 `Container`、`Repeater`、`ScrollView`、`ScrollBar`、`VirtualList`、`Panel`、`Label`、`Image`、`Button`、`Slider` 和 `Toggle`。图片的 `src` 可为资源路径或候选路径数组，`fit` 支持 `cover` 和 `contain`。
 - 内置布局有 `Absolute`（默认）、`Vertical`、`Horizontal`、`Grid` 和 `Stack`。网格按 `columns` 等分，叠放铺满容器。后绘制的可交互组件优先命中。
 - 标题页提供 `title`、`subtitle`、`backgrounds`、`overlay` 四个绑定值。可用动作有 `new_game`、`load_game`、`cg_gallery`、`music_room`、`character_viewer`、`settings`、`quit`。提供 `id="notice"` 的 Label 可接收引擎短提示。
-- 项目扩展文件在窗口初始化时执行一次。标题页、设置页、剧情对话框、剧情选项和历史回看各有一个运行实例，存读档与弹窗共用一个实例。配置了项目布局的实例会各自调用一次 `register(ui)`。避免在注册回调中执行一次性的全局副作用。重新进入页面时会重新读取 JSON。编辑 Python 扩展后需重启。
+- 项目扩展文件在窗口初始化时执行一次。标题页、设置页、剧情对话框、剧情选项、历史回看和音乐鉴赏各有一个运行实例，存读档与弹窗共用一个实例。配置了项目布局的实例会各自调用一次 `register(ui)`。避免在注册回调中执行一次性的全局副作用。重新进入页面时会重新读取 JSON。编辑 Python 扩展后需重启。
 - `Panel` 的 `opacity` 控制自身底色的不透明度，范围为 0 到 255，不影响子组件。节点的 `visible` 和 `enabled` 支持布尔值或 `{"bind": "名称"}`。通过 `set_value` 改变这两个标志时，运行时重新布局并更新可交互区域。
 
 ## 设置分页
@@ -208,6 +209,17 @@ module = "components/spring.py"
 
 - 页面绑定有 `title`、`count`、`empty` 和 `entries`。行绑定有 `number`、`speaker`、`narrator`、`text`、`size`、`font` 和 `height`。默认行高按约 800 逻辑像素的正文宽度和全角字宽估算。大幅改变模板正文宽度或字体时应同步调整高度估算。
 - `earliest`、`latest`、`back` 分别对应最早记录、最新记录和关闭。Home / End 跳转首尾，方向键和滚轮滚动，Page Up / Page Down 翻页。在最新位置再次按 Page Down 返回剧情。
+
+## 音乐鉴赏
+
+`[ui].music` 指向 [music.json](../resources/ui/music.json)，省略时使用 [内置字典](../src/graphics/music_default.py)。曲库仍来自 [data/music.json](../resources/data/music.json)，布局与音乐元数据分开维护。每首曲目提供 `title` 和相对资源目录的 `file`，可选的 `unlock_flag` 对应剧情中的解锁标志。省略或留空表示直接开放。未解锁项隐藏标题，上一首和下一首也跳过这些项。
+
+- 列表使用 `id="tracks"` 的 `VirtualList`，其 `items` 绑定 `tracks`。行模板 `TrackButton` 的 `text`、`number`、`status` 分别绑定 `name`、`number`、`status`，节点 `enabled` 绑定 `unlocked`，点击动作是 `select`。
+- 页面绑定 `count`、`title`、`hint`、`play`、`loop`、`playing`、`available`。项目扩展 `Vinyl` 根据 `playing` 启停唱片旋转。按钮动作有 `previous`、`play`、`next`、`stop`、`loop`。
+- `SeekBar.value` 绑定 `progress`，节点 `enabled` 绑定 `seekable`。拖动时预览 `position`，放开后执行一次定位，失焦时取消未提交的位置。`duration` 为当前音源总时长。音量使用 `Slider`，其 `value` 和 `change` 事件都使用 `volume`，与设置页共享 BGM 音量。
+- 空格播放或暂停，左右键切歌，Tab 和上下键移动焦点，Enter 确认，Page Up / Page Down 翻动曲目列表。Esc、右键或统一返回按钮离开。
+
+通用虚拟列表提供 `update_row(index, **values)` 更新行数据，例如播放状态变化时只刷新对应条目。行高仍需在列表构建时确定。`reveal(index)` 会把指定行滚动到可见范围，已经完整可见的行保持原位。
 
 ## 自定义组件和布局
 

@@ -102,3 +102,22 @@ def test_empty_list_and_invalid_row_height():
     assert not ui.scroll(10, 10, -5)
     with pytest.raises(ValueError, match="行高"):
         VirtualList([{}], {}, row_height=0)
+
+
+def test_virtual_list_updates_visible_and_recycled_rows():
+    ui = UIRuntime(MemoryRenderer())
+    tree = ui.build({"type": "VirtualList", "props": {
+        "items": [{"label": str(n)} for n in range(20)], "row_height": 40,
+        "height_key": "height", "template": {"type": "Button", "props": {"text": {"bind": "label"}}}}})
+    ui.show(tree, Rect(0, 0, 200, 80))
+    tree.update_row(0, label="暂停")
+    assert tree.rows[0].text == "暂停"
+    tree.update_row(19, label="播放")
+    tree.reveal(19)
+    ui.update(0)
+    assert tree.first == 18 and tree.rows[1].text == "播放"
+    tree.reveal(0)
+    ui.update(0)
+    assert tree.first == 0 and tree.rows[0].text == "暂停"
+    with pytest.raises(ValueError):
+        tree.update_row(0, height=33)

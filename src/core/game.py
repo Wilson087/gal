@@ -14,7 +14,7 @@ Game — 引擎中枢
     Layer 4: script_executor        — 依赖 variable_bank
     Layer 10: layers + ui_manager   — 组合渲染 + UI
     附加:    cg_gallery             — CG 画廊
-    附加:    music_room             — 音乐欣赏
+    附加:    music_room             — 音乐鉴赏
     附加:    character_viewer       — 立绘鉴赏
     附加:    main_menu              — 视觉主菜单
 """
@@ -215,6 +215,9 @@ class Game:
             flags=self.flags,
             config_path=self.config.music_data,
         )
+        self.music_room.configure(self.resource_manager, self.config.music_layout, register_ui)
+        self.music_room.on_volume = self.ui_manager.settings.set_bgm_volume
+        self.music_room.save_volume = lambda: self.ui_manager.settings.preferences.save()
         self.music_room.load_config()
         self.register("music_room", self.music_room)
 
@@ -456,18 +459,24 @@ class Game:
         if self.story_menu.mode:
             self.story_menu.ui.drag(x, self.config.height-y)
             return
+        if self._state == GameState.MUSIC_ROOM:
+            self.music_room.ui.drag(x, self.config.height-y)
+            return
         if self._state == GameState.TITLE and self.main_menu.ui.capture:
             self.main_menu.ui.drag(x, self.config.height-y)
             return
         if self._state in (GameState.NOVEL, GameState.TITLE):
             if self.ui_manager is not None:
                 self.ui_manager.handle_mouse_drag(x, y)
-        # 鉴赏模式不使用拖拽
+        # CG 画廊和立绘鉴赏不使用拖拽
 
     def handle_mouse_release(self, x: int, y: int) -> None:
         """鼠标释放 — 按状态分发。"""
         self.story_menu.ui.cancel_drag()
         self.main_menu.ui.cancel_drag()
+        if self._state == GameState.MUSIC_ROOM:
+            self.music_room.release()
+            return
         if self._state in (GameState.NOVEL, GameState.TITLE):
             if self.ui_manager is not None:
                 self.ui_manager.handle_mouse_release(x, y)
@@ -532,16 +541,16 @@ class Game:
         track = str(kwargs.get("track", ""))
         if not track or self.audio is None or self.resource_manager is None:
             return
-        self._track = track
         if track == "静默":
+            self._track = track
             self.audio.stop_bgm(fade_out=.65)
             return
         for path in (f"bgm/{track}.ogg", f"bgm/{track}.mp3", f"bgm/{track}.wav", f"audio/{track}.ogg"):
             source = self.resource_manager.open_music(path)
-            if source is not None:
-                self.audio.play_bgm(source, volume=0.7, crossfade=0.5)
+            if source is not None and self.audio.play_bgm(source, volume=0.7, crossfade=0.5):
+                self._track = track
                 return
-        logger.debug("BGM 未找到: %s", track)
+        logger.warning("BGM 未找到或无法播放: %s", track)
 
     def _on_pose(self, char: str, pose: str) -> None:
         """只更换在场角色的差分，保持站位，避免读档时重复播放。"""
@@ -623,7 +632,7 @@ class Game:
         elif self._state == GameState.CG_GALLERY:
             self.cg_gallery.handle_scroll(dy)
         elif self._state == GameState.MUSIC_ROOM:
-            self.music_room.handle_scroll(dy)
+            self.music_room.handle_scroll(dy, kwargs.get("x", 0), kwargs.get("y", 0))
 
     # ── 选项处理 ────────────────────────────────────────────
 
@@ -960,6 +969,7 @@ class Game:
         """释放所有子系统资源。"""
         logger.info("引擎关闭中...")
         self.main_menu.hide()
+        self.music_room.hide(resume=False)
         if self.audio is not None:
             self.audio.shutdown()
         if self.ui_manager.settings.visible:

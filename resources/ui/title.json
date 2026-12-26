@@ -45,7 +45,7 @@
           },
           {
             "type": "MenuButton", "id": "music", "style": "menu",
-            "props": {"text": "音乐欣赏", "english": "MUSIC", "icon": "\ue8d6"},
+            "props": {"text": "音乐鉴赏", "english": "MUSIC", "icon": "\ue8d6"},
             "events": {"click": "music_room"}
           },
           {

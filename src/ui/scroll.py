@@ -140,6 +140,7 @@ class VirtualList(ScrollView):
         if not isinstance(items, list) or not isinstance(template, dict):
             raise ValueError("VirtualList 需要 items 列表和 template 文档")
         self.items, self.template = items, template
+        self._height_key = height_key
         self._starts = [0.]
         for row in items:
             if not isinstance(row, dict):
@@ -165,6 +166,26 @@ class VirtualList(ScrollView):
         if isinstance(node, Container):
             for child in node.children:
                 VirtualList._bind(child, row)
+
+    def update_row(self, index: int, **values: object) -> None:
+        """局部更新一行的绑定。高度索引在构建时确定，变更行高需要重建列表。"""
+        if not 0 <= index < len(self.items):
+            raise IndexError(index)
+        if self._height_key and self._height_key in values:
+            raise ValueError("更新行高需要重建列表")
+        self.items[index].update(values)
+        if index in self._indices:
+            self._bind(self.rows[self._indices.index(index)], self.items[index])
+
+    def reveal(self, index: int) -> None:
+        """让指定行进入可见区域，已经可见时保持滚动位置。"""
+        if not 0 <= index < len(self.items):
+            raise IndexError(index)
+        top, bottom = self._starts[index:index+2]
+        if top < self.offset:
+            self.scroll_to(top)
+        elif bottom > self.offset+self.viewport.height:
+            self.scroll_to(max(top, bottom-self.viewport.height))
 
     def index_of(self, target: Component) -> int:
         while target.parent is not self:

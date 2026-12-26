@@ -127,6 +127,10 @@ class SettingsPanel:
     def visible(self) -> bool:
         return bool(self.ui.nodes)
 
+    def set_bgm_volume(self, value: float) -> None:
+        """音乐鉴赏与声音设置共用同一份偏好，拖动结束或关闭时再写盘。"""
+        self._change("bgm", value)
+
     def set_text_speed_callback(self, cb: Callable[[float], None]) -> None:
         self._on_text_speed_change = cb
 

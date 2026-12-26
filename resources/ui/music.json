@@ -1,0 +1,51 @@
+{
+  "styles": {
+    "small": {"align": "left", "foreground": "#52728F", "size": 12, "height": 32},
+    "control": {"height": 48, "width": 76, "size": 12, "radius": 18, "bold": true, "foreground": "#237485", "background": "#DFF3F5", "highlight": "#149BAF"}
+  },
+  "root": {
+    "type": "Panel",
+    "style": {"x": 64, "y": 36, "width": 1152, "height": 648, "background": "#FFFDFC", "radius": 28},
+    "children": [
+      {"type": "Label", "style": {"x": 48, "y": 17, "width": 600, "height": 54, "align": "left", "foreground": "#E45285", "size": 21, "bold": true}, "props": {"text": "音乐鉴赏   /   MUSIC"}},
+      {"type": "Label", "style": {"extends": "small", "x": 720, "y": 29, "width": 320, "align": "right"}, "props": {"text": "春日来信    /    ORIGINAL SOUNDTRACK"}},
+      {"type": "Ribbon", "style": {"x": 48, "y": 80, "width": 1056, "height": 3}, "props": {"start": "#F49FB7", "end": "#82D3D7"}},
+      {"type": "Image", "style": {"x": 48, "y": 114, "width": 432, "height": 243}, "props": {"src": "images/放送室.png", "fit": "contain"}},
+      {"type": "Vinyl", "style": {"x": 328, "y": 257, "width": 144, "height": 144}, "props": {"playing": {"bind": "playing"}}},
+      {"type": "Label", "id": "title", "style": {"x": 48, "y": 370, "width": 274, "height": 44, "align": "left", "size": 19, "bold": true}, "props": {"text": {"bind": "title"}}},
+      {"type": "Label", "id": "hint", "style": {"extends": "small", "x": 48, "y": 410, "width": 432, "foreground": "#167F92"}, "props": {"text": {"bind": "hint"}}},
+      {"type": "SeekBar", "id": "seek", "style": {"x": 42, "y": 446, "width": 444, "height": 32}, "enabled": {"bind": "seekable"}, "props": {"value": {"bind": "progress"}}},
+      {"type": "Label", "style": {"extends": "small", "x": 48, "y": 472, "width": 100}, "props": {"text": {"bind": "position"}}},
+      {"type": "Label", "style": {"extends": "small", "x": 380, "y": 472, "width": 100, "align": "right"}, "props": {"text": {"bind": "duration"}}},
+      {
+        "type": "Container", "style": {"x": 48, "y": 522, "width": 432, "height": 48},
+        "layout": {"type": "Horizontal", "gap": 8},
+        "children": [
+          {"type": "Button", "id": "previous", "style": "control", "props": {"text": "上一首"}, "enabled": {"bind": "available"}, "events": {"click": "previous"}},
+          {"type": "Button", "id": "play", "style": {"extends": "control", "width": 84, "background": "#E45285", "foreground": "#FFFFFF"}, "props": {"text": {"bind": "play"}}, "enabled": {"bind": "available"}, "events": {"click": "play"}},
+          {"type": "Button", "id": "next", "style": "control", "props": {"text": "下一首"}, "enabled": {"bind": "available"}, "events": {"click": "next"}},
+          {"type": "Button", "id": "stop", "style": {"extends": "control", "width": 64}, "props": {"text": "停止"}, "enabled": {"bind": "available"}, "events": {"click": "stop"}},
+          {"type": "Button", "id": "loop", "style": {"extends": "control", "width": 100}, "props": {"text": {"bind": "loop"}}, "events": {"click": "loop"}}
+        ]
+      },
+      {"type": "Panel", "style": {"x": 510, "y": 114, "width": 1, "height": 456, "background": "#DDECF1"}},
+      {"type": "Label", "style": {"x": 544, "y": 106, "width": 300, "height": 44, "size": 16, "bold": true, "align": "left"}, "props": {"text": "曲目列表"}},
+      {"type": "Label", "style": {"extends": "small", "x": 850, "y": 113, "width": 232, "align": "right"}, "props": {"text": {"bind": "count"}}},
+      {
+        "type": "VirtualList", "id": "tracks", "style": {"x": 544, "y": 155, "width": 560, "height": 336},
+        "props": {
+          "items": {"bind": "tracks"}, "row_height": 84, "step": 84,
+          "template": {
+            "type": "TrackButton", "enabled": {"bind": "unlocked"},
+            "style": {"radius": 18, "background": "#EFF6F8", "highlight": "#FFE4ED"},
+            "props": {"text": {"bind": "name"}, "number": {"bind": "number"}, "status": {"bind": "status"}},
+            "events": {"click": "select"}
+          }
+        },
+        "children": [{"type": "ScrollBar", "style": {"width": 22}}]
+      },
+      {"type": "Slider", "id": "volume", "style": {"x": 544, "y": 520, "width": 536, "height": 50}, "props": {"label": "音乐音量", "value": {"bind": "volume"}}, "events": {"change": "volume"}},
+      {"type": "Label", "style": {"extends": "small", "x": 48, "y": 592, "width": 1040}, "props": {"text": "空格   播放 / 暂停        ← →   切歌        拖动进度条定位        Esc   返回"}}
+    ]
+  }
+}

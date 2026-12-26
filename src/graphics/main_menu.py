@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 _ACTIONS = {
     "new_game": "开始游戏", "load_game": "读取存档", "cg_gallery": "CG 画廊",
-    "music_room": "音乐欣赏", "character_viewer": "立绘鉴赏",
+    "music_room": "音乐鉴赏", "character_viewer": "立绘鉴赏",
     "settings": "设置", "quit": "退出游戏",
 }
 

@@ -69,6 +69,9 @@ def dispatch(game: Game, symbol: int, modifiers: int) -> None:
         elif symbol in (key.ENTER, key.SPACE, key.NUM_ENTER):
             game.story_menu.navigate(0, game.state == GameState.NOVEL)
         return
+    if game.state == GameState.MUSIC_ROOM:
+        game.music_room.handle_key(symbol, shift)
+        return
     if action == "about" and game.state in (GameState.TITLE, GameState.NOVEL):
         game.story_menu.show("about", message=f"{game.config.story_title}    /    Visual Novel Engine  V2.5")
         return

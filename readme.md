@@ -57,7 +57,8 @@
 │   │   ├── dialogue.py        # 剧情对白、打字进度、选项与工具栏绑定
 │   │   ├── settings.py        # 设置分页与偏好绑定
 │   │   ├── slots.py           # 存读档分页、删除与确认框
-│   │   ├── gallery.py         # 鉴赏模式 — CG 画廊 / 音乐欣赏 / 立绘鉴赏
+│   │   ├── gallery.py         # CG 画廊 / 立绘鉴赏
+│   │   ├── music.py           # 音乐鉴赏、试听和播放控制
 │   │   └── main_menu.py       # 主菜单 — 图形化按钮 + 键盘/鼠标交互
 │   ├── script/
 │   │   ├── commands.py        # Command ABC + 11 具体指令
@@ -141,7 +142,7 @@ TITLE → NOVEL → CG_GALLERY / MUSIC_ROOM / CHARACTER_VIEWER / SETTINGS
 - **TITLE**: 标题画面（主菜单图形按钮 + 背景遮罩）
 - **NOVEL**: 视觉小说模式（脚本执行 + 图层渲染 + UI）
 - **CG_GALLERY**: CG 画廊（4 列缩略图网格 → 全屏翻页，仅已解锁）
-- **MUSIC_ROOM**: 音乐欣赏（曲目列表 + 播放/暂停 + 进度条，按旗标解锁）
+- **MUSIC_ROOM**: 音乐鉴赏（曲目解锁、暂停续播、定位、循环、切歌和音量控制）
 - **CHARACTER_VIEWER**: 立绘鉴赏（部件切换变体 + 截图保存 PNG）
 - **SETTINGS**: 设置面板（音量和文本速度滑块 + 全屏切换）
 
@@ -292,12 +293,13 @@ audio.resume_all()
 - **BGM**：淡出完成后自动 `unschedule`，无定时器泄漏。
 - **Voice**：新语音自动中断上一句。
 - **SE**：8 播放器池，round-robin 分配。
-- **set_volume**：主动取消进行中的淡出。
+- **音乐鉴赏**使用独立的试听播放器，随主音量和 BGM 音量变化。成功开始试听后暂停原配乐和交叉淡化，退出时恢复先前正在播放的流。单曲播放结束默认停止，可手动开启单曲循环。
+- **set_volume** 会按当前混音进度重新计算各通道实际音量。
 - **设备检测**：构造时自动探测音频设备，不可用时所有方法静默跳过。
 
 ### UI 模块
 
-[主菜单](resources/ui/title.json)、[设置分页](resources/ui/settings.json)、[存读档列表](resources/ui/slots.json)、[确认弹窗](resources/ui/confirm.json)、[剧情对话框](resources/ui/dialogue.json)、[分支选项](resources/ui/choices.json)和[历史回看](resources/ui/backlog.json)均使用 [UI 运行时](src/ui/)。项目资源管理器读取布局，[项目组件](components/spring.py) 提供双语按钮、花瓣、Logo 和渐变装饰等。各布局可分别省略，缺省时使用引擎内置字典。鉴赏仍由原来的界面处理。详见 [扩展接口与布局示例](docs/ui.md)。
+[主菜单](resources/ui/title.json)、[设置分页](resources/ui/settings.json)、[存读档列表](resources/ui/slots.json)、[确认弹窗](resources/ui/confirm.json)、[剧情对话框](resources/ui/dialogue.json)、[分支选项](resources/ui/choices.json)、[历史回看](resources/ui/backlog.json)和[音乐鉴赏](resources/ui/music.json)均使用 [UI 运行时](src/ui/)。项目资源管理器读取布局，[项目组件](components/spring.py) 提供双语按钮、花瓣、Logo 和渐变装饰等。各布局可分别省略，缺省时使用引擎内置字典。CG 和立绘鉴赏仍由原来的界面处理。详见 [扩展接口与布局示例](docs/ui.md)。
 
 **请只运行可信项目**。配置了 `[ui].module` 的项目启动时会运行指定的 Python 模块。普通 JSON 布局只使用已注册的名字。
 
@@ -306,6 +308,7 @@ audio.resume_all()
 |------|------|
 | `DialogBox` | 打字机效果 + 长句分页 + 说话人 + 闪烁提示 + 工具栏 + 历史记录 |
 | `ChoiceMenu` | Repeater 选项模板 + 键盘导航 + 鼠标悬停 + 选中事件 |
+| `MusicRoom` | 虚拟曲目列表、播放控制、进度定位与音量同步 |
 | `BacklogViewer` | 虚拟列表 + 变高对白行 + 滚轮、滚动条和键盘翻页 |
 | `SettingsPanel` | BGM/Voice/SE 音量滑块 + 文本速度滑块 + 菜单遮罩滑块 + 全屏切换 |
 | `StoryMenu` | 存读档、删除、关于和操作确认 |
@@ -348,7 +351,7 @@ JSON 配置文件路径从 `AppConfig` 读取。
 图形化标题画面，提供 7 个按钮：
 
 ```
-开始游戏 → 继续游戏 → CG 画廊 → 音乐欣赏 → 立绘鉴赏 → 设置 → 退出游戏
+开始游戏 → 继续游戏 → CG 画廊 → 音乐鉴赏 → 立绘鉴赏 → 设置 → 退出游戏
 ```
 
 - 背景遮罩让文字更清晰，透明度可通过设置面板调节。

@@ -167,7 +167,42 @@ class Ribbon(Component):
             yield Fill(Rect(x, b.y, b.width/64, b.height), mix(self.start, self.end, i/63))
 
 
+class Vinyl(Component):
+    """放送室封面上的唱片，播放时转动，暂停时保持角度。"""
+
+    def __init__(self, playing: bool):
+        super().__init__()
+        self.playing = playing
+        self.angle = 0.
+
+    def on_binding(self, prop: str, value: object) -> None:
+        if prop == "playing" and isinstance(value, bool):
+            self.playing = value
+
+    def update(self, dt: float) -> None:
+        if self.playing:
+            self.angle = (self.angle+dt*1.4) % (2*pi)
+            self.dirty = True
+
+    def draw(self) -> Iterable[Primitive]:
+        b = self.bounds
+        x, y, r = b.x+b.width/2, b.y+b.height/2, min(b.width, b.height)/2
+        yield Ellipse(x, y+4, r, r, INK, opacity=60)
+        yield Ellipse(x, y, r, r, WHITE)
+        for i in range(13):
+            radius = r*(.95-.046*i)
+            yield Ellipse(x, y, radius, radius, (43, 58, 87) if i%2 == 0 else (54, 74, 103))
+        for side in (1, -1):
+            a = self.angle + (pi if side < 0 else 0)
+            yield Ellipse(x+.65*r*cos(a), y+.65*r*sin(a), r*.24, r*.065, WHITE, a*180/pi, 48)
+        yield Ellipse(x, y, r*.39, r*.39, PINK)
+        for i in range(5):
+            a = self.angle+i*2*pi/5
+            yield Ellipse(x+.18*r*cos(a), y+.18*r*sin(a), r*.124, r*.077, WHITE, a*180/pi, 212)
+        yield Ellipse(x, y, r*.055, r*.055, INK)
+
+
 def register(ui: UIRuntime) -> None:
     ui.layouts.register("MenuColumn", MenuColumn)
-    for cls in (Mist, Petals, Logo, MenuButton, FadeIn, Ribbon):
+    for cls in (Mist, Petals, Logo, MenuButton, FadeIn, Ribbon, Vinyl):
         ui.components.register(cls.__name__, cls)
