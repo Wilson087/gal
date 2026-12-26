@@ -12,6 +12,12 @@ class Rect:
     width: float
     height: float
 
+    def intersect(self, other: "Rect") -> "Rect":
+        x, y = max(self.x, other.x), max(self.y, other.y)
+        right = min(self.x+self.width, other.x+other.width)
+        bottom = min(self.y+self.height, other.y+other.height)
+        return Rect(x, y, max(0, right-x), max(0, bottom-y))
+
     def contains(self, x: float, y: float) -> bool:
         return self.x <= x < self.x + self.width and self.y <= y < self.y + self.height
 

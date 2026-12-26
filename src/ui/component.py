@@ -28,6 +28,7 @@ class Component:
         self.parent: Container | None = None
         self.box = Box()
         self.bounds = Rect(0, 0, 0, 0)
+        self.clip: Rect | None = None
         self.visible = True
         self.enabled = True
         self.focused = False
@@ -47,6 +48,18 @@ class Component:
 
     def on_binding(self, prop: str, value: object) -> None:
         """可选的运行时属性更新，构造时已将初值传入 from_dict。"""
+
+    def apply_binding(self, prop: str, value: object) -> bool:
+        """更新绑定，返回是否需要重新布局。"""
+        self.dirty = True
+        if prop in ("visible", "enabled"):
+            if not isinstance(value, bool):
+                raise ValueError(f"{prop} 必须为布尔值")
+            changed = getattr(self, prop) != value
+            setattr(self, prop, value)
+            return changed
+        self.on_binding(prop, value)
+        return False
 
     def on_layout(self) -> None:
         pass
@@ -69,6 +82,16 @@ class Component:
 
 
 class Container(Component):
+    layout_pending = False
+
+    def child_clip(self, child: Component) -> Rect | None:
+        return self.clip
+
+    def arrange(self) -> list[tuple[Component, Rect]]:
+        children = [c for c in self.children if c.visible]
+        regions = self.layout.calculate(self.bounds, [c.box for c in children])
+        return list(zip(children, regions, strict=True))
+
     def __init__(self, *, layout: Layout | None = None, keep_focus: bool = False) -> None:
         super().__init__()
         self.layout = layout or Absolute()
@@ -167,10 +190,17 @@ class Image(Component):
         super().__init__()
         if fit not in ("cover", "contain"):
             raise ValueError("fit 只支持 cover 或 contain")
-        self.paths = (src,) if isinstance(src, str) else tuple(src)
-        if not all(isinstance(p, str) for p in self.paths):
-            raise ValueError("src 应为文件名或候选文件名列表")
         self.fit = fit
+        self.on_binding("src", src)
+
+    def on_binding(self, prop: str, value: object) -> None:
+        if prop == "src":
+            if isinstance(value, str):
+                self.paths: tuple[str, ...] = (value,)
+            elif isinstance(value, (tuple, list)) and all(isinstance(p, str) for p in value):
+                self.paths = tuple(value)
+            else:
+                raise ValueError("src 应为文件名或候选文件名列表")
 
     def draw(self) -> Iterable[Primitive]:
         yield Picture(self.bounds, self.paths, self.fit)

@@ -8,7 +8,7 @@ import pyglet.sprite
 from pyglet.graphics import Batch, Group
 from pyglet.text import Label
 
-from ui import Ellipse, Fill, Line, Picture, Polygon, Primitive, Text
+from ui import Ellipse, Fill, Line, Picture, Polygon, Primitive, Rect, Text
 from .typography import label
 
 if TYPE_CHECKING:
@@ -21,6 +21,7 @@ class PygletRenderer:
     def __init__(self, batch: Batch, group: Group, height: int, resources: ResourceManager | None):
         self.batch, self.group, self.height = batch, group, height
         self.resources = resources
+        self._clips: dict[int, Rect] = {}
         self._cache: dict[int, list[tuple[Primitive, Drawable | None]]] = {}
 
     def clear(self) -> None:
@@ -29,9 +30,19 @@ class PygletRenderer:
                 if obj is not None:
                     obj.delete()
         self._cache.clear()
+        self._clips.clear()
 
-    def sync(self, order: int, primitives: tuple[Primitive, ...]) -> None:
+    def sync(self, order: int, primitives: tuple[Primitive, ...], clip: Rect | None = None) -> None:
         entries = self._cache.setdefault(order, [])
+        if self._clips.get(order) != clip:
+            for _, drawable in entries:
+                if drawable is not None:
+                    drawable.delete()
+            entries.clear()
+        if primitives and clip is not None:
+            self._clips[order] = clip
+        else:
+            self._clips.pop(order, None)
         while len(entries) > len(primitives):
             _, obj = entries.pop()
             if obj is not None:
@@ -49,7 +60,12 @@ class PygletRenderer:
                         entries[i] = (desc, obj)
                         continue
                     obj.delete()
-            group = Group(order=i, parent=Group(order=order, parent=self.group))
+            if clip is None:
+                parent = Group(order=order, parent=self.group)
+            else:
+                from .clipping import ClipGroup
+                parent = ClipGroup(order, self.group, clip, self.height)
+            group = Group(order=i, parent=parent)
             entry = (desc, self._create(group, desc))
             if i < len(entries):
                 entries[i] = entry

@@ -71,7 +71,7 @@ type Primitive = Fill | Text | Ellipse | Picture | Line | Polygon
 
 
 class Renderer(Protocol):
-    def sync(self, order: int, primitives: tuple[Primitive, ...]) -> None: ...
+    def sync(self, order: int, primitives: tuple[Primitive, ...], clip: Rect | None = None) -> None: ...
     def clear(self) -> None: ...
 
 
@@ -79,9 +79,14 @@ class MemoryRenderer:
     """无窗口测试或编辑器检查用。"""
 
     def __init__(self) -> None:
+        self.clips: dict[int, Rect] = {}
         self.frames: dict[int, tuple[Primitive, ...]] = {}
 
-    def sync(self, order: int, primitives: tuple[Primitive, ...]) -> None:
+    def sync(self, order: int, primitives: tuple[Primitive, ...], clip: Rect | None = None) -> None:
+        if primitives and clip is not None:
+            self.clips[order] = clip
+        else:
+            self.clips.pop(order, None)
         if primitives:
             self.frames[order] = primitives
         else:
@@ -89,3 +94,4 @@ class MemoryRenderer:
 
     def clear(self) -> None:
         self.frames.clear()
+        self.clips.clear()

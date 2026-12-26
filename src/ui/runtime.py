@@ -11,6 +11,7 @@ from .component import Button, Component, Container, Image, Label, Panel, Repeat
 from .controls import Slider, Toggle
 from .layout import Absolute, Box, Grid, Horizontal, Layout, Rect, Stack, Vertical
 from .render import Renderer
+from .scroll import ScrollBar, ScrollView, VirtualList
 
 
 def load_extension(module: Path | None) -> Callable[[UIRuntime], None] | None:
@@ -56,7 +57,8 @@ class UIRuntime:
         self.components = Registry[type[Component]]()
         self.layouts = Registry[type[Layout]]()
         self.actions = Registry[Callable[[UIEvent], None]]()
-        for kind in (Container, Panel, Button, Label, Image, Slider, Toggle, Repeater):
+        for kind in (Container, Panel, Button, Label, Image, Slider, Toggle, Repeater,
+                     ScrollView, ScrollBar, VirtualList):
             self.components.register(kind.__name__, kind)
         for layout in (Absolute, Stack, Horizontal, Vertical, Grid):
             self.layouts.register(layout.__name__, layout)
@@ -161,68 +163,87 @@ class UIRuntime:
     def show(self, root: Component, bounds: Rect) -> None:
         self.hide()
 
-        def mount(item: Component) -> None:
-            if item.id:
-                if item.id in self.by_id:
-                    raise ValueError(f"重复组件 id: {item.id}")
-                self.by_id[item.id] = item
-            self.nodes.append(item)
-            item.on_mount()
-            if isinstance(item, Container):
-                for child in item.children:
-                    mount(child)
-
         try:
-            mount(root)
-            self.relayout(bounds)
+            self._arrange(root, bounds)
             self.update(0)
         except Exception:
             self.hide()
             raise
 
     def relayout(self, bounds: Rect) -> None:
-        """修改尺寸、可见性或启用状态后重新计算，布局策略只看可见子项。"""
-        self._bounds = bounds
+        """修改尺寸、可见性或启用状态后重新计算。"""
         self.cancel_drag()
+        if self.nodes:
+            self._arrange(self.nodes[0], bounds)
+
+    def _arrange(self, root: Component, bounds: Rect) -> None:
+        self._bounds = bounds
         if self.hover:
             if self.focus is self.hover:
                 self._focus(None)
             self.hover.handle_event(UIEvent("leave", self.hover))
             self.hover = None
+        mounted = {id(node) for node in self.nodes}
         previous = {order for order, _ in self._visible}
-        order_for = {id(node): i for i, node in enumerate(self.nodes)}
+        self.nodes.clear()
+        self.by_id.clear()
         self._visible.clear()
         self._targets.clear()
 
-        def arrange(item: Component, rect: Rect, enabled: bool) -> None:
-            if not item.visible:
-                return
-            if min(rect.width, rect.height) < 0 or not all(
-                    isfinite(v) for v in (rect.x, rect.y, rect.width, rect.height)):
-                raise ValueError(f"{item.id} 布局产生无效矩形 {rect}")
-            order = order_for[id(item)]
-            if order not in previous or rect != item.bounds:
-                item.bounds = rect
-                item.on_layout()
-            item.dirty = True
-            self._visible.append((order, item))
-            previous.discard(order)
-            enabled = enabled and item.enabled
-            if enabled and (item.focusable or item.tracks_pointer or item.draggable or "click" in item.events):
-                self._targets.append(item)
+        def arrange(item: Component, rect: Rect | None, enabled: bool, clip: Rect | None) -> None:
+            order = len(self.nodes)
+            if item.id:
+                if item.id in self.by_id:
+                    raise ValueError(f"重复组件 id: {item.id}")
+                self.by_id[item.id] = item
+            self.nodes.append(item)
+            fresh = id(item) not in mounted
+            if fresh:
+                item.on_mount()
+            item.clip = clip
+            regions: dict[int, Rect] = {}
+            if item.visible and rect is not None:
+                if min(rect.width, rect.height) < 0 or not all(
+                        isfinite(v) for v in (rect.x, rect.y, rect.width, rect.height)):
+                    raise ValueError(f"{item.id} 布局产生无效矩形 {rect}")
+                if fresh or order not in previous or rect != item.bounds:
+                    item.bounds = rect
+                    item.on_layout()
+                item.dirty = True
+                self._visible.append((order, item))
+                previous.discard(order)
+                enabled = enabled and item.enabled
+                if enabled and (item.focusable or item.tracks_pointer or item.draggable or "click" in item.events):
+                    self._targets.append(item)
+                if isinstance(item, Container):
+                    regions = {id(child): region for child, region in item.arrange()}
             if isinstance(item, Container):
-                children = [c for c in item.children if c.visible]
-                rectangles = item.layout.calculate(rect, [c.box for c in children])
-                for child, region in zip(children, rectangles, strict=True):
-                    arrange(child, region, enabled)
+                for child in item.children:
+                    arrange(child, regions.get(id(child)), enabled, item.child_clip(child))
 
-        if self.nodes:
-            arrange(self.nodes[0], self.nodes[0].box.resolve(bounds), True)
+        arrange(root, root.box.resolve(bounds), True, None)
         for order in previous:
             self.renderer.sync(order, ())
         if self.focus not in self._targets:
             self._focus(None)
-        self.hover = None
+
+    def _refresh_scroll(self) -> None:
+        if any(isinstance(c, Container) and c.layout_pending for _, c in self._visible):
+            self._focus(None)
+            self._arrange(self.nodes[0], self._bounds)
+
+    def scroll(self, x: float, y: float, dy: float) -> bool:
+        """滚轮从鼠标下的组件向外传递，内层到达边界后交给父容器。"""
+        target = self._hit(x, y)
+        if target is None:
+            return False
+        event = UIEvent("scroll", target, x, y, dy)
+        while target is not None:
+            if target.handle_event(event):
+                self._refresh_scroll()
+                return True
+            target = target.parent
+        return False
 
     def set_value(self, name: str, value: object) -> None:
         changed = False
@@ -230,23 +251,16 @@ class UIRuntime:
             for prop, binding in item.bindings.items():
                 if binding != name:
                     continue
-                if prop in ("visible", "enabled"):
-                    if not isinstance(value, bool):
-                        raise ValueError(f"{prop} 必须为布尔值")
-                    if getattr(item, prop) != value:
-                        setattr(item, prop, value)
-                        changed = True
-                else:
-                    item.on_binding(prop, value)
-                item.dirty = True
+                changed |= item.apply_binding(prop, value)
         if changed:
             self.relayout(self._bounds)
 
     def update(self, dt: float) -> None:
+        self._refresh_scroll()
         for order, item in self._visible:
             item.update(dt)
             if item.dirty:
-                self.renderer.sync(order, tuple(item.draw()))
+                self.renderer.sync(order, tuple(item.draw()), item.clip)
                 item.dirty = False
 
     def hide(self) -> None:
@@ -272,7 +286,9 @@ class UIRuntime:
             target.focused = target.dirty = True
 
     def _hit(self, x: float, y: float) -> Component | None:
-        return next((n for n in reversed(self._targets) if n.hit_test(x,y)), None)
+        self._refresh_scroll()
+        return next((n for n in reversed(self._targets)
+                     if (n.clip is None or n.clip.contains(x, y)) and n.hit_test(x, y)), None)
 
     def motion(self, x: float, y: float) -> None:
         target = self._hit(x, y)
@@ -290,20 +306,22 @@ class UIRuntime:
                 return
         self._focus(target if target and target.focusable else None)
 
-    def press(self, x: float, y: float) -> None:
+    def press(self, x: float, y: float) -> bool:
         """按下时捕获可拖动组件，普通按钮仍在按下时激活。"""
         self.cancel_drag()
         target = self._hit(x, y)
         if target and target.draggable:
             self.capture = target
             target.handle_event(UIEvent("press", target, x, y))
-        else:
-            self.activate(x, y)
+            self._refresh_scroll()
+            return True
+        return self.activate(x, y)
 
     def drag(self, x: float, y: float) -> None:
         target = self.capture
         if target:
             target.handle_event(UIEvent("drag", target, x, y))
+            self._refresh_scroll()
 
     def cancel_drag(self) -> None:
         target, self.capture = self.capture, None
@@ -314,7 +332,9 @@ class UIRuntime:
         self._focus(None)
 
     def step(self, direction: int, *, wrap: bool = False) -> None:
-        targets = [item for item in self._targets if item.focusable]
+        self._refresh_scroll()
+        targets = [item for item in self._targets if item.focusable and (
+            item.clip is None or min((r := item.clip.intersect(item.bounds)).width, r.height) > 0)]
         if targets:
             current = targets.index(self.focus) if self.focus in targets else -1
             if wrap and current < 0:
@@ -326,6 +346,7 @@ class UIRuntime:
 
     def activate(self, x: float | None = None, y: float | None = None) -> bool:
         """返回点击是否被消费，供叠放页面决定是否继续分发。"""
+        self._refresh_scroll()
         target = self._hit(x, y) if x is not None and y is not None else self.focus
         if target is None:
             return False
