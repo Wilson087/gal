@@ -88,13 +88,16 @@ class Container(Component):
 
 
 class Panel(Container):
-    def __init__(self, background: str = "#FFFFFF", radius: float = 0):
+    def __init__(self, background: str = "#FFFFFF", radius: float = 0, opacity: int = 255):
         super().__init__()
         self.background = color(background)
         self.radius = radius
+        if type(opacity) is not int or not 0 <= opacity <= 255:
+            raise ValueError("opacity 必须为 0 到 255 的整数")
+        self.opacity = opacity
 
     def draw(self) -> Iterable[Primitive]:
-        yield Fill(self.bounds, self.background, self.radius)
+        yield Fill(self.bounds, self.background, self.radius, self.opacity)
 
 
 class Label(Component):

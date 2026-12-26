@@ -184,3 +184,30 @@ def test_hidden_page_releases_commands_and_has_no_input():
     ui.relayout(FRAME)
     ui.update(0)
     assert renderer.frames
+
+
+def test_bound_flags_update_layout_focus_and_hit_testing():
+    renderer = MemoryRenderer()
+    ui = UIRuntime(renderer)
+    clicked = Mock()
+    tree = ui.build({"type": "Panel", "style": {"opacity": 152},
+                     "layout": {"type": "Vertical"}, "children": [
+        {"type": "Button", "style": {"height": 48}, "visible": {"bind": "shown"},
+         "enabled": {"bind": "ready"}, "events": {"click": clicked}},
+        {"type": "Panel", "id": "lower", "style": {"height": 16}}
+    ]}, shown=False, ready=False)
+    ui.show(tree, FRAME)
+    assert renderer.frames[0][0].opacity == 152
+    assert ui.by_id["lower"].bounds.y == 0
+    ui.set_value("shown", True)
+    assert ui.by_id["lower"].bounds.y == 48
+    ui.press(2, 4)
+    clicked.assert_not_called()
+    ui.set_value("ready", True)
+    ui.step(1)
+    ui.activate()
+    clicked.assert_called_once()
+    ui.set_value("shown", False)
+    assert ui.focus is None and ui.by_id["lower"].bounds.y == 0
+    with pytest.raises(ValueError, match="布尔值"):
+        ui.set_value("shown", 1)

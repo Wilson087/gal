@@ -60,6 +60,7 @@ class UIRuntime:
             self.components.register(kind.__name__, kind)
         for layout in (Absolute, Stack, Horizontal, Vertical, Grid):
             self.layouts.register(layout.__name__, layout)
+        self._bounds = Rect(0, 0, 0, 0)
         self.nodes: list[Component] = []
         self.by_id: dict[str, Component] = {}
         self.focus: Component | None = None
@@ -120,6 +121,9 @@ class UIRuntime:
                 item.id = identity
                 for key in ("visible", "enabled"):
                     flag = data.pop(key, True)
+                    if isinstance(flag, dict) and set(flag) == {"bind"} and isinstance(flag["bind"], str):
+                        item.bindings[key] = flag["bind"]
+                        flag = bindings[flag["bind"]]
                     if not isinstance(flag, bool):
                         raise ValueError(f"{key} 必须为布尔值")
                     setattr(item, key, flag)
@@ -174,6 +178,7 @@ class UIRuntime:
 
     def relayout(self, bounds: Rect) -> None:
         """修改尺寸、可见性或启用状态后重新计算，布局策略只看可见子项。"""
+        self._bounds = bounds
         self.cancel_drag()
         if self.hover:
             if self.focus is self.hover:
@@ -216,11 +221,22 @@ class UIRuntime:
         self.hover = None
 
     def set_value(self, name: str, value: object) -> None:
+        changed = False
         for item in self.nodes:
             for prop, binding in item.bindings.items():
-                if binding == name:
+                if binding != name:
+                    continue
+                if prop in ("visible", "enabled"):
+                    if not isinstance(value, bool):
+                        raise ValueError(f"{prop} 必须为布尔值")
+                    if getattr(item, prop) != value:
+                        setattr(item, prop, value)
+                        changed = True
+                else:
                     item.on_binding(prop, value)
-                    item.dirty = True
+                item.dirty = True
+        if changed:
+            self.relayout(self._bounds)
 
     def update(self, dt: float) -> None:
         for order, item in self._visible:
@@ -290,11 +306,19 @@ class UIRuntime:
         if target:
             target.handle_event(UIEvent("release", target))
 
-    def step(self, direction: int) -> None:
+    def clear_focus(self) -> None:
+        self._focus(None)
+
+    def step(self, direction: int, *, wrap: bool = False) -> None:
         targets = [item for item in self._targets if item.focusable]
         if targets:
             current = targets.index(self.focus) if self.focus in targets else -1
-            self._focus(targets[max(0, min(len(targets)-1, current + direction))])
+            if wrap and current < 0:
+                self._focus(targets[0 if direction > 0 else -1])
+            elif wrap:
+                self._focus(targets[(current + direction) % len(targets)])
+            else:
+                self._focus(targets[max(0, min(len(targets)-1, current + direction))])
 
     def activate(self, x: float | None = None, y: float | None = None) -> None:
         target = self._hit(x, y) if x is not None and y is not None else self.focus
