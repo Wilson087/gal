@@ -124,3 +124,23 @@ def test_assets():
             assert (root / "bgm" / f"{cmd.track}.mp3").is_file()
         if isinstance(cmd, SoundCommand):
             assert (root / "se" / f"{cmd.clip}.wav").is_file()
+
+
+def test_door_stereo_cues():
+    import array
+    import wave
+    import sys
+    levels = {}
+    for name in ("door_out", "door_latch", "door_steps", "door_sync"):
+        with wave.open(f"resources/se/{name}.wav") as clip:
+            assert (clip.getnchannels(), clip.getsampwidth(), clip.getframerate()) == (2, 2, 32000)
+            samples = array.array("h", clip.readframes(clip.getnframes()))
+            if sys.byteorder != "little":
+                samples.byteswap()
+            levels[name] = [max(map(abs, samples[i::2])) for i in (0, 1)]
+    left, right = levels["door_out"]
+    assert right > 4*left > 0
+    for name in ("door_latch", "door_steps"):
+        left, right = levels[name]
+        assert left > 4*right > 0
+    assert min(levels["door_sync"]) > 5000

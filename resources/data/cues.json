@@ -1,0 +1,11 @@
+{
+  "door_out": {"label": "R   ●   门外录音", "delay": 1.58, "actor": "澪", "x": 0.69},
+  "outside": {"label": "R   ●   门外录音"},
+  "latch": {"label": "L   ●   门内录音", "sound": "door_latch", "delay": 0.55, "actor": "澪", "x": 0.6},
+  "inside": {"label": "L   ●   门内录音"},
+  "steps": {"label": "L   ●   门内录音", "sound": "door_steps", "delay": 0.75},
+  "sync": {"label": "L   门内     ╱     门外   R", "sound": "door_sync", "delay": 1.58, "actor": "澪", "x": 0.53},
+  "both": {"label": "L   门内     ╱     门外   R"},
+  "leaving": {"actor": "澪", "x": 0.64, "delay": 0.28},
+  "open": {"actor": "澪", "x": 0.5, "delay": 0.38, "sound": "door_latch"}
+}

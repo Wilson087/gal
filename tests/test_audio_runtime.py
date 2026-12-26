@@ -82,6 +82,15 @@ def test_pyglet_audio_lifecycle() -> None:
         assert not audio._bgm_player.playing
         audio.resume_all()
         assert audio._bgm_player.playing
+        audio.play_stage(Silence(3))
+        stage = audio._stage
+        audio.pause_stage(True)
+        assert not stage.playing and audio._bgm_player.playing
+        audio.pause_stage(False)
+        assert stage.playing
+        audio.stop_stage()
+        audio.pause_stage(False)
+        assert not stage.playing and audio._stage is None
         audio.play_voice(Silence(1))
         audio._voice_player.dispatch_event("on_eos")
         assert audio._voice_player.source is None

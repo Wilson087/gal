@@ -15,10 +15,12 @@ def default_dialogue() -> dict[str, object]:
                 {"type": "DialogueText", "id": "body",
                  "style": {"x": 48, "y": 38, "width": 1044, "height": 76},
                  "props": {"text": {"bind": "text"}, "font": {"bind": "font"}, "size": {"bind": "size"}}},
+                {"type": "Label", "style": {"x": 225, "y": 114, "width": 490, "height": 36, "size": 12},
+                 "props": {"text": {"bind": "cue_label"}}},
                 {"type": "AdvanceMark", "style": {"x": 1078, "y": 110, "width": 40, "height": 36},
                  "props": {"finished": {"bind": "finished"}}},
                 *[{"type": "ToolButton", "style": {"x": x-33, "y": 114, "width": 66, "height": 36},
-                   "props": {"text": title, "active": {"bind": "auto"} if action == "auto" else False},
+                   "props": {"text": {"bind": "auto_label"} if action == "auto" else title, "active": {"bind": "auto"} if action == "auto" else False},
                    "events": {"click": action}} for action, title, x in tools]]}
 
 

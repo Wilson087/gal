@@ -165,6 +165,9 @@ class DialogBox(StoryLayer):
         self.auto_delay = 1.4
         self.box_alpha = 236
         self.auto = False
+        self.waiting_choice = False
+        self.delay = 0.
+        self.cue_label = ""
         self.voice: str | None = None
         self._current_speaker = self._full_text = ""
         self._pages = [""]
@@ -184,12 +187,15 @@ class DialogBox(StoryLayer):
                 self.on_action(name)
         return invoke
 
-    def show_text(self, name: str, text: str, voice: str | None = None) -> None:
+    def show_text(self, name: str, text: str, voice: str | None = None, *,
+                  delay: float = 0., cue_label: str = "") -> None:
         """显示新对话。若已有未保存文本，先保存到历史。"""
         # 保存上一条到历史
         if self._full_text:
             self._history.append({"speaker": self._current_speaker, "text": self._full_text})
         self.voice = voice
+        self.delay, self.cue_label = delay, cue_label
+        self.ui.set_value("cue_label", cue_label)
         self._current_speaker, self._full_text = name, text
         if not self.visible:
             self._mount()
@@ -202,7 +208,7 @@ class DialogBox(StoryLayer):
         from .dialogue_default import default_dialogue
         self._age = 0.
         values = dict(speaker=self._current_speaker or "旁 白", text="", finished=False,
-                      auto=self.auto, opacity=round(self.box_alpha*.72), font=self._font, size=self._size)
+                      cue_label=self.cue_label, auto=self.auto, auto_label=self.auto_label, opacity=round(self.box_alpha*.72), font=self._font, size=self._size)
         root = (self.ui.load(self._layout, **values) if self._layout
                 else self.ui.build(default_dialogue(), **values))
         self.ui.show(root, self._canvas)
@@ -226,6 +232,13 @@ class DialogBox(StoryLayer):
     def update(self, dt: float) -> None:
         if not self.visible:
             return
+        if self.delay > 0:
+            elapsed = min(dt, self.delay)
+            self.delay -= elapsed
+            self.update_visuals(elapsed)
+            dt -= elapsed
+            if dt <= 0:
+                return
         text = self._pages[self._page]
         if self._finished:
             self._auto_time += dt
@@ -250,6 +263,7 @@ class DialogBox(StoryLayer):
 
     def finish(self, *, last_page: bool = False) -> None:
         """补完本页，快进和恢复分支时直接定位最后一页。"""
+        self.delay = 0.
         if last_page:
             self._page = len(self._pages)-1
         text = self._pages[self._page]
@@ -284,8 +298,18 @@ class DialogBox(StoryLayer):
         self._auto_time = 0
         self.ui.set_value("auto", active)
 
+    @property
+    def auto_label(self) -> str:
+        return "等待选择" if self.waiting_choice else "自动"
+
+    def wait_for_choice(self, waiting: bool) -> None:
+        self.waiting_choice = waiting
+        self._auto_time = 0.
+        self.ui.set_value("auto_label", self.auto_label)
+
     def toggle_auto(self) -> None:
-        self.set_auto(not self.auto)
+        if not self.waiting_choice:
+            self.set_auto(not self.auto)
 
     def set_opacity(self, value: float) -> None:
         self.box_alpha = round(255*value)
@@ -313,6 +337,8 @@ class DialogBox(StoryLayer):
     def reset(self, history: list[dict[str, str]] | None = None) -> None:
         self.conceal()
         self.auto = self._finished = False
+        self.delay = 0.
+        self.cue_label = ""
         self._current_speaker = self._full_text = ""
         self._pages = [""]
         self._page = self._visible_chars = 0
@@ -329,6 +355,7 @@ class ChoiceMenu(StoryLayer):
         super().__init__(batch, ui_group, width, height, event_bus)
         self._font = font_name or "Microsoft YaHei"
         self._size = font_size
+        self.on_visibility: Callable[[bool], None] | None = None
         self._choices: list[tuple[str, object]] = []
         self.ui.components.register("ChoiceButton", ChoiceButton)
         self.ui.actions.register("select", self._select)
@@ -345,9 +372,13 @@ class ChoiceMenu(StoryLayer):
         root = (self.ui.load(self._layout, choices=rows) if self._layout
                 else self.ui.build(default_choices(), choices=rows))
         self.ui.show(root, self._canvas)
+        if self.on_visibility:
+            self.on_visibility(True)
 
     def hide(self) -> None:
         self.ui.hide()
+        if self.on_visibility:
+            self.on_visibility(False)
 
     def update(self, dt: float) -> None:
         self.ui.update(dt)

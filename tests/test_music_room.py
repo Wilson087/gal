@@ -75,6 +75,8 @@ def test_music_room_runtime():
             game.handle_mouse_drag(round(seek.x+seek.width*.8), y)
             window.on_deactivate()
             window.on_draw()
+            assert game.paused
+            window.on_activate()
             game.handle_mouse_release(0, y)
             game.update(.1)
             assert room.ui.capture is None and audio.preview_state() == paused

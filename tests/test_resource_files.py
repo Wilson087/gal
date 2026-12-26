@@ -84,7 +84,7 @@ class TestResourceFiles(unittest.TestCase):
         game = Game(cfg)
         game.resource_manager = self.files
         game.save_system = SaveSystem(cfg.save_path)
-        for attr in ("main_menu", "ui_manager", "layers", "audio", "story_menu"):
+        for attr in ("main_menu", "ui_manager", "layers", "audio", "story_menu", "_scene_fade"):
             setattr(game, attr, MagicMock())
         game.ui_manager.dialog.get_history.return_value = []
         game.script_executor = ScriptExecutor(game, resources=self.files)

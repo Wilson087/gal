@@ -68,6 +68,8 @@ class AudioManager:
         self._outgoing_mix = 1.0
         self._crossfading = False
         self._preview: pyglet.media.Player | None = None
+        self._stage: pyglet.media.Player | None = None
+        self._stage_paused = False
         self._suspended_bgm: set[pyglet.media.Player] = set()
         self._voice_player: pyglet.media.Player | None = None
         self._se_players: list[pyglet.media.Player] = []
@@ -317,6 +319,41 @@ class AudioManager:
         except Exception:
             logger.error("SE 播放失败", exc_info=True)
 
+    def stop_stage(self) -> None:
+        player, self._stage = self._stage, None
+        self._stage_paused = False
+        if player is not None:
+            self._gain.pop(player, None)
+            self._paused_players.discard(player)
+            player.pause()
+            player.delete()
+
+    def play_stage(self, source: pyglet.media.Source) -> None:
+        """跟随舞台暂停的一次性拟音，独立于菜单音效池。"""
+        self.stop_stage()
+        if not self._audio_available:
+            return
+        try:
+            self._stage = pyglet.media.Player()
+            self._gain[self._stage] = .8
+            self._apply(self._stage, "se")
+            self._stage.queue(source)
+            self._stage.play()
+        except Exception:
+            logger.warning("演出音效播放失败", exc_info=True)
+            self.stop_stage()
+
+    def pause_stage(self, paused: bool) -> None:
+        p = self._stage
+        if p is None or p.source is None or self._paused:
+            return
+        if paused and p.playing:
+            p.pause()
+            self._stage_paused = True
+        elif not paused and self._stage_paused:
+            self._stage_paused = False
+            p.play()
+
     # ── 音量 ──────────────────────────────────────────────
 
     def set_volume(self, channel: str, volume: float) -> None:
@@ -343,6 +380,8 @@ class AudioManager:
             self._apply(self._outgoing, "bgm", self._outgoing_mix * (1 - self._mix))
         if self._voice_player is not None:
             self._apply(self._voice_player, "voice")
+        if self._stage is not None:
+            self._apply(self._stage, "se")
         for player in self._se_players:
             self._apply(player, "se")
 
@@ -366,6 +405,7 @@ class AudioManager:
     def shutdown(self) -> None:
         self._cancel_fade()
         self.stop_preview()
+        self.stop_stage()
         self._suspended_bgm.clear()
         for player in self._iter_players():
             self._clear(player)
@@ -503,6 +543,8 @@ class AudioManager:
             players.append(self._voice_player)
         if self._preview is not None:
             players.append(self._preview)
+        if self._stage is not None:
+            players.append(self._stage)
         players.extend(self._se_players)
         return players
 

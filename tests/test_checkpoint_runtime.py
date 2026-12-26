@@ -30,6 +30,45 @@ def test_choice_identity():
             saves = []
             for _ in range(7):
                 g.update(.1)
+            g._on_scene_start(scene_id="放送室")
+            g._on_show(char="穹", pose="认真", position="left")
+            actor = g._char_sprites["穹"]
+            actor.move_to(actor.x+100, 40, 1.)
+            actor.set_opacity(180)
+            g.update(.1)
+            at = actor.snapshot()
+            timer = g._fade_remaining
+            for open_menu in (ui.show_story_settings, lambda: ui.backlog.show([]),
+                              lambda: g.open_story_menu("save"), w.on_deactivate):
+                open_menu()
+                w.on_draw()
+                g.update(.28)
+                assert actor.snapshot() == at and timer == g._fade_remaining
+                if g.paused:
+                    w.on_activate()
+                else:
+                    g.handle_escape()
+            g._on_pose("穹", "开心")
+            assert actor is g._char_sprites["穹"] and actor.snapshot() == at
+            g._on_pose("穹", "missing")
+            assert g._poses["穹"].pose == "开心"
+            g._story_action("quick_save", 0)
+            stage = g.quick_saves.load(0)
+            assert g._apply_save_data(stage)
+            restored = g._char_sprites["穹"]
+            assert not actor.alive and restored.snapshot() == at and not g._fade_remaining
+            g.update(1.)
+            assert abs(restored.x-at["x.target"]) < .01 and restored.y == 40
+            center = restored.x+restored.sprite.width/2
+            height = restored.sprite.height
+            g._portrait_files["穹", "校服-S"] = "images/春日野穹-校服-S.png"
+            g._on_pose("穹", "校服-S")
+            assert g._poses["穹"].pose == "校服-S" and restored.sprite.image.height == 522
+            assert abs(restored.x+restored.sprite.width/2-center)<1
+            assert abs(restored.sprite.height-height)<1
+            g._start_new_game()
+            for _ in range(7):
+                g.update(.1)
             g._story_action("quick_save", 0)
             dialogue = g.quick_saves.load(0)
             assert dialogue.extra_data["identity"]["kind"] == "dialogue"
@@ -47,6 +86,34 @@ def test_choice_identity():
                 g.story_menu.close()
                 ui.choice.handle_key(1)
                 ui.choice.handle_key(0)
+                g.update(.1)
+            summaries = [g.story_menu.summary(s) for s in saves]
+            assert len({s[:19] for s, _ in summaries}) == 6
+            assert all(previous for _, previous in summaries)
+            for auto in (False, True):
+                assert g._apply_save_data(saves[0])
+                ui.dialog.set_auto(auto)
+                for _ in range(3):
+                    g.update(.1)
+                assert ui.dialog.ui.by_id["auto"].text == "等待选择"
+                from main import key
+                w.on_key_press(key.F6, 0)
+                assert ui.dialog.auto == auto
+                g.on_click(867, 55)
+                assert ui.dialog.auto == auto
+                w.on_key_press(key.F5, 0)
+                g.handle_escape()
+                g.open_story_menu("load")
+                g.on_click(255, 460)
+                assert g.story_menu.confirm == 1
+                g.handle_escape()
+                g.handle_escape()
+                g.update(8.)
+                assert ui.choice.visible and ui.dialog.auto == auto
+                w.on_key_press(key.ENTER, 0)
+                assert ui.choice.visible
+                w.on_key_press(key.ENTER, 0)
+                assert not ui.choice.visible and ui.dialog.auto == auto
                 g.update(.1)
             def snapshot():
                 return (g.script_executor, g.script_executor.flags.copy(), g.flags.copy(),
@@ -88,6 +155,46 @@ def test_choice_identity():
                         break
                 assert g.state.name == "TITLE" and g.script_executor.flags[route+"_first_clear"]
                 assert not g.script_executor.flags.get(("mio" if direction == 0 else "sora")+"_route")
+            assert g._apply_save_data(saves[5])
+            for _ in range(3):
+                g.update(.1)
+            ui.choice.handle_key(1)
+            ui.choice.handle_key(1)
+            ui.choice.handle_key(0)
+            heard = []
+            with patch.object(g, "_stage_sound", wraps=g._stage_sound) as sound:
+                for _ in range(500):
+                    g.update(.05)
+                    if not g.script_executor.checkpoint:
+                        continue
+                    cue = g.script_executor.current_command.cue
+                    if cue:
+                        heard.append(cue)
+                    if cue == "door_out":
+                        assert g.audio._stage.source.audio_format.channels == 2
+                        assert ui.dialog.delay > 1 and ui.dialog._visible_chars == 0
+                        wait = ui.dialog.delay
+                        ui.backlog.show(ui.dialog.history_with_current())
+                        g.update(1.)
+                        assert not g.audio._stage.playing and ui.dialog.delay == wait
+                        g.handle_escape()
+                        g.update(.1)
+                        assert g.audio._stage.playing
+                    if cue == "sync":
+                        g._story_action("quick_save", 0)
+                        count = sound.call_count
+                        assert g._apply_save_data(g.quick_saves.load(0))
+                        for _ in range(4):
+                            g.update(.1)
+                        assert sound.call_count == count
+                    g.update(2.4)
+                    if cue == "open":
+                        break
+                    ui.dialog.finish()
+                    ui.dialog.handle_click(0, 0)
+                assert {"door_out","steps","inside","outside","latch","sync","open"} <= set(heard)
+                assert [call.args[0] for call in sound.call_args_list] == [
+                    "door_out","door_latch","door_steps","door_sync","door_latch"]
             import json, hashlib
             path = Path(root, "slot_001.json")
             raw = json.loads(path.read_text(encoding="utf8"))["data"]

@@ -63,11 +63,11 @@ class SoundCommand(Command):
 
     blocking = False
 
-    def __init__(self, clip: str) -> None:
-        self.clip = clip
+    def __init__(self, clip: str, take: str = "") -> None:
+        self.clip, self.take = clip, take
 
     def execute(self, game: Game) -> Generator[None, None, None]:
-        game.events.emit("audio:se", clip=self.clip)
+        game.events.emit("audio:se", clip=self.clip, take=self.take)
         yield
 
 
@@ -113,7 +113,8 @@ class DialogueCommand(Command):
     blocking = True
 
     def __init__(self, speaker: str, text: str, voice: str | None = None,
-                 pose: tuple[str, str] | None = None) -> None:
+                 pose: tuple[str, str] | None = None, cue: str = "") -> None:
+        self.cue = cue
         self.speaker = speaker
         self.text = text
         self.voice = voice
@@ -124,7 +125,7 @@ class DialogueCommand(Command):
             char, pose = self.pose
             game.events.emit("pose", char=char, pose=pose)
         game.events.emit(
-            "dialogue", speaker=self.speaker, text=self.text, voice=self.voice,
+            "dialogue", speaker=self.speaker, text=self.text, voice=self.voice, cue=self.cue,
         )
         game.script_executor._waiting_dialogue = True
         yield  # 第一帧：让 DialogBox 初始化打字机

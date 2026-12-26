@@ -68,6 +68,8 @@ class Game:
         self._skip_time = 0.0
         self._scene_id = self._track = ""
         self._poses: dict[str, CharEntry] = {}
+        self._cues: dict[str, object] = {}
+        self._resuming = False
         self.variable_bank: dict[str, object] = {}
 
         # ai 到低在干嘛，强耦合也写 Any
@@ -138,6 +140,12 @@ class Game:
         # ── Layer 1: 资源管理器 ──────────────────────────
         self.resource_manager: ResourceManager = ResourceManager(self.config.resource_root)
         self.register("resource_manager", self.resource_manager)
+        try:
+            self._cues = self.resource_manager.read_json("data/cues.json")
+        except FileNotFoundError:
+            pass
+        except (ValueError, OSError):
+            logger.warning("演出提示配置读取失败", exc_info=True)
         logger.info("Layer 1: ResourceManager 已初始化")
 
         # ── Layer 2: 音频 ────────────────────────────────
@@ -300,6 +308,8 @@ class Game:
         self.skip_held = held
         self._skip_time = 0
         self.fast_forward = True
+        self.audio.stop_stage()
+        self.ui_manager.dialog.delay = 0.
         self.ui_manager.dialog.set_auto(False)
         if not held:
             self.notify("快进中   ·   F7 停止")
@@ -320,18 +330,21 @@ class Game:
             dt: delta 时间（秒）。
         """
         self._notice_time = max(0, self._notice_time - dt)
+        self.audio.pause_stage(bool(self._paused or self.story_menu.mode or
+                                    self.ui_manager.settings.visible or self.ui_manager.backlog.visible))
         if self._paused:
             return
         if self.story_menu.mode:
             self.story_menu.ui.update(dt)
             return
 
+        if self.ui_manager.settings.visible or self.ui_manager.backlog.visible:
+            self.ui_manager.update(dt)
+            return
         if self._fade_remaining > 0:
             self._fade_remaining = max(0.0, self._fade_remaining - dt)
             self._scene_fade.opacity = round(255 * (self._fade_remaining / .42) ** 2)
-        if self.ui_manager.settings.visible or self.ui_manager.backlog.visible:
-            self.ui_manager.update(dt)
-        elif self._state == GameState.NOVEL:
+        if self._state == GameState.NOVEL:
             self.script_executor.update()
             if self.fast_forward and self.ui_manager.dialog.visible and not self.ui_manager.choice.visible:
                 self._skip_time += dt
@@ -494,6 +507,7 @@ class Game:
         scene_id = str(kwargs.get("scene_id", ""))
         if not scene_id or self.resource_manager is None or self.layers is None:
             return
+        self.audio.stop_stage()
         self._scene_id = scene_id
         self._poses.clear()
         # 清除上一场景的立绘
@@ -525,7 +539,26 @@ class Game:
         self.audio.stop_voice()
         if voice:
             self._play_clip("voice", voice)
-        self.ui_manager.dialog.show_text(speaker, text, voice)
+        cue = self._cues.get(str(kwargs.get("cue", "")))
+        label = ""
+        delay = 0.
+        if isinstance(cue, dict):
+            label = str(cue.get("label", ""))
+            if not self._resuming:
+                quick = self.fast_forward
+                seconds = cue.get("delay", 0.)
+                if isinstance(seconds, (float, int)) and not quick:
+                    delay = min(5., max(0., seconds))
+                sound = cue.get("sound")
+                if isinstance(sound, str) and not quick:
+                    self._stage_sound(sound)
+                actor = self._char_sprites.get(str(cue.get("actor", "")))
+                x = cue.get("x")
+                if actor and isinstance(x, (int, float)):
+                    target = self.config.width*min(1., max(0., x))-actor.sprite.width/2
+                    actor.move_to(target, actor.y, 0. if quick else .48)
+        self._resuming = False
+        self.ui_manager.dialog.show_text(speaker, text, voice, delay=delay, cue_label=label)
 
     def _play_clip(self, channel: Literal["voice", "se"], name: str) -> bool:
         for ext in ("", ".ogg", ".wav", ".mp3"):
@@ -538,8 +571,15 @@ class Game:
                 return True
         return False
 
-    def _on_se(self, clip: str) -> None:
-        if not self.fast_forward:
+    def _stage_sound(self, name: str) -> bool:
+        source = self.resource_manager.get_audio(f"se/{name}.wav")
+        if source is None:
+            return False
+        self.audio.play_stage(source)
+        return True
+
+    def _on_se(self, clip: str, take: str = "") -> None:
+        if not self.fast_forward and not (take and self._stage_sound(take)):
             self._play_clip("se", clip)
 
     def _on_bgm(self, **kwargs: Any) -> None:
@@ -561,8 +601,16 @@ class Game:
     def _on_pose(self, char: str, pose: str) -> None:
         """只更换在场角色的差分，保持站位，避免读档时重复播放。"""
         entry = self._poses.get(char)
-        if entry is not None and entry.pose != pose:
-            self._on_show(char=char, pose=pose, position=entry.position)
+        actor = self._char_sprites.get(char)
+        if entry is None or entry.pose == pose or actor is None or not actor.alive:
+            return
+        path = self._portrait_files.get((char, pose), f"images/{char}-{pose}.png")
+        image = self.resource_manager.get_image(path)
+        if image is None:
+            logger.warning("差分不存在，保留当前姿态: %s", path)
+            return
+        actor.replace_image(image)
+        entry.pose = pose
 
     def _on_show(self, **kwargs: Any) -> None:
         """角色立绘显示事件（ShowCommand → "show"）。"""
@@ -716,6 +764,7 @@ class Game:
         self.ui_manager.reset_story()
         self.variable_bank.clear()
         self._track = self._scene_id = ""
+        self._resuming = False
         self._poses.clear()
         try:
             script_path = self.config.opening_script
@@ -783,6 +832,8 @@ class Game:
             self.audio.stop_voice()
             self.audio.stop_bgm(fade_out=1.0)
         self.fast_forward = False
+        self.audio.stop_stage()
+        self._resuming = False
         self.ui_manager.reset_story()
         self._poses.clear()
         if self.layers is not None:
@@ -903,7 +954,11 @@ class Game:
                 history = self.ui_manager.dialog.history_with_current()
             data = SaveData(script_file=exe.filepath, line_index=exe.checkpoint,
                             flags=exe.flags.copy(), background_id=self._scene_id,
-                            characters_on_screen=list(self._poses.values()), bgm_file=self._track,
+                            characters_on_screen=[
+                                CharEntry(name, entry.pose, entry.position, actor.opacity, actor.snapshot())
+                                for name, entry in self._poses.items()
+                                if (actor := self._char_sprites.get(name)) is not None
+                            ], bgm_file=self._track,
                             dialogue_history=history,
                             vars={k: v for k, v in self.variable_bank.items() if isinstance(v, int)},
                             extra_data={"preview": preview, "checkpoint": True, "identity": identity})
@@ -947,6 +1002,9 @@ class Game:
         if data.version < 3:
             self.notify("旧存档无法完整核对剧情位置")
         self.events.off(Event.DIALOGUE_NEXT, self.script_executor.on_dialogue_next)
+        self.audio.stop_stage()
+        self._resuming = (data.version == 3 or bool(data.extra_data.get("checkpoint"))) and not isinstance(
+            candidate.current_command, ChoiceCommand)
         self.script_executor = candidate
         self.events.on(Event.DIALOGUE_NEXT, candidate.on_dialogue_next)
         self.main_menu.hide()
@@ -963,8 +1021,14 @@ class Game:
         self.state = GameState.NOVEL
         if data.background_id:
             self._on_scene_start(scene_id=data.background_id)
+        self._fade_remaining = 0.
+        self._scene_fade.opacity = 0
         for entry in data.characters_on_screen:
             self._on_show(char=entry.char_id, pose=entry.pose, position=entry.position)
+            actor = self._char_sprites.get(entry.char_id)
+            if actor is not None:
+                actor.set_opacity(entry.opacity)
+                actor.restore(entry.transform)
         if data.bgm_file:
             self._on_bgm(track=data.bgm_file)
         if isinstance(candidate.current_command, ChoiceCommand) and data.dialogue_history:

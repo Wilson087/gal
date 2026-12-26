@@ -14,6 +14,7 @@ from .ui_renderer import PygletRenderer
 
 if TYPE_CHECKING:
     from systems.resource import ResourceManager
+    from core.state import SaveData
 
 TITLES = {
     "about": "关于   /   ABOUT", "reset": "恢复默认   /   RESET",
@@ -87,6 +88,7 @@ class StoryMenu:
         self.mode = ""
         self.page = 0
         self._pages = 1
+        self._titles: dict[str, object] = {}
         self._in_game = False
         self._keyboard = False
         self.confirm: int | None = None
@@ -110,6 +112,10 @@ class StoryMenu:
     def configure(self, resources: ResourceManager, slots: str | None, confirm: str | None,
                   register: Callable[[UIRuntime], None] | None) -> None:
         self.ui.resources = self._renderer.resources = resources
+        try:
+            self._titles = resources.read_json("data/choices.json")
+        except (ValueError, OSError):
+            self._titles = {}
         self._slots_layout, self._confirm_layout = slots, confirm
         if (slots or confirm) and register:
             register(self.ui)
@@ -142,6 +148,18 @@ class StoryMenu:
             self.ui.set_value("page", f"{self.page+1}   /   {self._pages}")
             self.ui.update(0)
 
+    def summary(self, data: SaveData) -> tuple[str, str]:
+        meta = data.extra_data
+        node = meta.get("identity")
+        preview = str(meta.get("preview", data.label_name))
+        if not (isinstance(node, dict) and node.get("kind") == "choice") and preview != "分支选择":
+            return preview, ""
+        cid = str(node.get("choice_id", "")) if isinstance(node, dict) else ""
+        previous = data.dialogue_history[-1].get("text", "") if data.dialogue_history else ""
+        title = self._titles.get(cid) if cid else None
+        short = title if isinstance(title, str) and title else previous or "分支选择"
+        return " · ".join(filter(None, (data.background_id, short))), previous
+
     def _list(self, message: str) -> Component:
         from .slots_default import default_slots
         values = dict(title=TITLES[self.mode], page="", message=message)
@@ -166,7 +184,7 @@ class StoryMenu:
             preview = "—"
             if data:
                 when = data.timestamp[:16].replace("T", "  ")
-                preview = _excerpt(data.extra_data.get("preview", data.label_name), 19)
+                preview = _excerpt(self.summary(data)[0], 19)
             cell = Slot(slot)
             cell.add(self.ui.build(grid.card, number=f"{number:02d}", time=when,
                                    preview=preview, occupied=slot in occupied))
@@ -182,7 +200,10 @@ class StoryMenu:
             data = self.saves.load(slot)
             info = "此存档无法读取"
             if data:
-                preview = _excerpt(data.extra_data.get("preview", data.label_name), 25)
+                summary, previous = self.summary(data)
+                preview = _excerpt(summary, 23)
+                if previous and not self.deleting:
+                    warning = _excerpt("上句  " + previous, 36)
                 info = data.timestamp[:16].replace("T", " ") + "    " + preview
             if self.deleting:
                 question = f"永久删除第 {slot or MAX_SAVE_SLOTS:02d} 号存档？"

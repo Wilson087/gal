@@ -742,7 +742,8 @@ class Parser:
         speaker = ""
         text = token.value
         
-        tags = ("[voice", "[pose")
+        cue = ""
+        tags = ("[voice", "[pose", "[cue")
         t = self._lexer.peek(None)
         if t is not None and self._is_literal(t) and not (
             t.type == TokenType.LITERAL and t.value in tags
@@ -760,9 +761,11 @@ class Parser:
             self._get_token(self._check_t(TokenType.COLON), self._err("对白标签缺少冒号"))
             value = self._get_token(self._is_literal, self._err("缺少对白标签内容")).value
             if not value.endswith("]") or len(value) < 2:
-                raise ScriptSyntaxError("对白标签应为 [voice:文件名] 或 [pose:角色/表情]")
+                raise ScriptSyntaxError("对白标签应为 [voice:文件名]、[cue:演出名] 或 [pose:角色/表情]")
             if tag.value == "[voice":
                 voice = value[:-1]
+            elif tag.value == "[cue":
+                cue = value[:-1]
             else:
                 char, _, expression = value[:-1].partition("/")
                 if not char or not expression or "/" in expression:
@@ -773,7 +776,7 @@ class Parser:
             script_debug.Command((speaker, text), c_l=token.location, p_l=t.location if t is not None else token.location)
         )
 
-        return DialogueCommand(speaker=speaker, text=text, voice=voice, pose=pose)
+        return DialogueCommand(speaker=speaker, text=text, voice=voice, pose=pose, cue=cue)
 
     def parse(self) -> Generator[Command]:
         while (t := self._lexer.peek(None)) is not None:
@@ -789,7 +792,16 @@ class Parser:
                                 self.debug_builder.append_command(
                                     script_debug.Command(clip.value, c_l=command.location, p_l=clip.location)
                                 )
-                                yield SoundCommand(clip.value)
+                                take = ""
+                                suffix = self._lexer.peek(None)
+                                if suffix and suffix.type == TokenType.LITERAL and suffix.value == "[take":
+                                    self._lexer.next()
+                                    self._get_token(self._check_t(TokenType.COLON), self._err("音效标签缺少冒号"))
+                                    value = self._get_token(self._is_literal, self._err("缺少音效变体")).value
+                                    if not value.endswith("]") or len(value) < 2:
+                                        raise ScriptSyntaxError("音效标签应为 [take:文件名]")
+                                    take = value[:-1]
+                                yield SoundCommand(clip.value, take)
                             case "bgm":
                                 yield self._bgm()
                             case "show":

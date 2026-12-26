@@ -97,7 +97,9 @@ class ScriptExecutor:
 
         # 语义版本忽略注释与空行。流程版本允许补写对白，但不允许流程或舞台指令改变。
         def digest(commands: list[Command]) -> str:
-            records = [(type(c).__name__, vars(c)) for c in commands]
+            # 非流程的音效变体与演出提示不改变既有 v3 节点身份。
+            records = [(type(c).__name__, {k: v for k, v in vars(c).items() if k not in ("cue", "take")})
+                       for c in commands]
             return hashlib.sha256(json.dumps(records, sort_keys=True).encode()).hexdigest()
 
         self._revision = digest(self._commands)

@@ -80,18 +80,12 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
 
     # ── 渲染 ──────────────────────────────────────────────
 
-    def on_draw(self) -> None:
-        """帧渲染。同时作为焦点恢复的检测点。
-
-        焦点恢复检测原理：
-            窗口失去焦点时，OS 停止向 pyglet 发送 draw 事件（窗口被隐藏
-            或不再需要重绘）。焦点恢复后，OS 重新开始发送 draw 事件，
-            因此 on_draw 的第一帧即为窗口重新激活的可靠信号。
-        """
-        if self._game.paused:
+    def on_activate(self) -> None:
+        if hasattr(self, "_game"):
             self._game.paused = False
-            logger.debug("Window reactivated — game resumed")
 
+    def on_draw(self) -> None:
+        """重绘不代表窗口已重新获得焦点。"""
         self.clear()
         self._game.draw()
 
@@ -161,6 +155,7 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
         self._game.fast_forward = False
         self._game.skip_held = False
         self._game.paused = True
+        self._game.audio.pause_stage(True)
         logger.debug("Window deactivated — game paused")
 
     # ── 窗口事件 ──────────────────────────────────────────

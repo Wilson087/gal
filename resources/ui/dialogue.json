@@ -33,12 +33,13 @@
         "type": "Container", "style": {"x": 764, "y": 114, "width": 294, "height": 36},
         "layout": {"type": "Horizontal", "gap": 10},
         "children": [
-          {"type": "ToolButton", "id": "auto", "style": "tool", "props": {"text": "自动", "active": {"bind": "auto"}}, "events": {"click": "auto"}},
+          {"type": "ToolButton", "id": "auto", "style": "tool", "props": {"text": {"bind": "auto_label"}, "active": {"bind": "auto"}}, "events": {"click": "auto"}},
           {"type": "ToolButton", "id": "history", "style": "tool", "props": {"text": "回看"}, "events": {"click": "history"}},
           {"type": "ToolButton", "id": "settings", "style": "tool", "props": {"text": "设置"}, "events": {"click": "settings"}},
           {"type": "ToolButton", "id": "hide", "style": "tool", "props": {"text": "隐藏"}, "events": {"click": "hide"}}
         ]
       },
+      {"type": "Label", "id": "cue", "style": {"x": 225, "y": 114, "width": 490, "height": 36, "size": 12, "foreground": "#167F92", "bold": true}, "props": {"text": {"bind": "cue_label"}}},
       {"type": "AdvanceMark", "id": "next", "style": {"x": 1078, "y": 110, "width": 40, "height": 36, "foreground": "#E45285"},
        "props": {"finished": {"bind": "finished"}}}
     ]

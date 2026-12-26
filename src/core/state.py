@@ -18,6 +18,7 @@ class CharEntry:
     pose: str = ""
     position: str = "center"
     opacity: int = 255
+    transform: dict[str, float] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -25,11 +26,15 @@ class CharEntry:
             "pose": self.pose,
             "position": self.position,
             "opacity": self.opacity,
+            "transform": self.transform,
         }
 
     @classmethod
     def from_dict(cls, d: dict[str, object]) -> CharEntry:
+        raw = d.get("transform", {})
+        transform = {k: float(v) for k, v in raw.items() if isinstance(v, (float, int))} if isinstance(raw, dict) else {}
         return cls(
+            transform=transform,
             char_id=str(d.get("char_id", "")),
             pose=str(d.get("pose", "")),
             position=str(d.get("position", "center")),

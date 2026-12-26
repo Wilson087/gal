@@ -216,6 +216,43 @@ class SpriteActor:
 
     # ── 即时设置 ──────────────────────────────────────────
 
+    def replace_image(self, image: pyglet.image.ImageData) -> None:
+        """保持角色底部中心和显示高度，移动补间随新图左边界一起平移。"""
+        old = self._sprite.image
+        if isinstance(old, pyglet.image.Animation):
+            raise ValueError("立绘必须是静态图像")
+        ratio = old.height / image.height
+        shift = (old.width-image.width*ratio)*self.scale/2
+        self._sprite.image = image
+        self._sprite.scale *= ratio
+        self._sprite.x += shift
+        if "x" in self._tweens:
+            self._tweens["x"].start += shift
+            self._tweens["x"].target += shift
+        if "scale" in self._tweens:
+            self._tweens["scale"].start *= ratio
+            self._tweens["scale"].target *= ratio
+
+    def snapshot(self) -> dict[str, float]:
+        values = dict(x=self.x, y=self.y, scale=self.scale, rotation=self.rotation, opacity=float(self.opacity))
+        for attr, tween in self._tweens.items():
+            values[attr+".start"] = tween.start
+            values[attr+".target"] = tween.target
+            values[attr+".elapsed"] = tween.elapsed
+            values[attr+".duration"] = tween.duration
+            values[attr+".linear"] = float(tween.easing is linear)
+        return values
+
+    def restore(self, values: dict[str, float]) -> None:
+        self._tweens.clear()
+        for attr in ("x", "y", "scale", "rotation", "opacity"):
+            if attr in values:
+                self._apply_tween_attr(attr, values[attr])
+            if values.get(attr+".duration", 0)>0 and attr+".target" in values:
+                self._tweens[attr] = _Tween(attr, values.get(attr+".start", 0), values[attr+".target"],
+                                            values[attr+".duration"], values.get(attr+".elapsed", 0),
+                                            linear if values.get(attr+".linear") else ease_in_out_quad)
+
     def set_position(self, x: float, y: float) -> None:
         """瞬间移动到指定坐标（无动画）。"""
         self._sprite.update(x=x, y=y)

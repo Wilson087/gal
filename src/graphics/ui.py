@@ -163,6 +163,7 @@ class UIManager:
         )
 
         self.dialog.on_action = self._dialog_action
+        self.choice.on_visibility = self.dialog.wait_for_choice
 
         # 文本速度回调：设置面板 → 对话框
         self.settings.set_text_speed_callback(self.dialog.set_speed)
