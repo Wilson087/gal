@@ -141,7 +141,7 @@ TITLE → NOVEL → CG_GALLERY / MUSIC_ROOM / CHARACTER_VIEWER / SETTINGS
 
 - **TITLE**: 标题画面（主菜单图形按钮 + 背景遮罩）
 - **NOVEL**: 视觉小说模式（脚本执行 + 图层渲染 + UI）
-- **CG_GALLERY**: CG 画廊（4 列缩略图网格 → 全屏翻页，仅已解锁）
+- **CG_GALLERY**: CG 画廊（虚拟缩略图网格 → 全屏翻页，仅已解锁）
 - **MUSIC_ROOM**: 音乐鉴赏（曲目解锁、暂停续播、定位、循环、切歌和音量控制）
 - **CHARACTER_VIEWER**: 立绘鉴赏（部件切换变体 + 截图保存 PNG）
 - **SETTINGS**: 设置面板（音量和文本速度滑块 + 全屏切换）
@@ -299,7 +299,7 @@ audio.resume_all()
 
 ### UI 模块
 
-[主菜单](resources/ui/title.json)、[设置分页](resources/ui/settings.json)、[存读档列表](resources/ui/slots.json)、[确认弹窗](resources/ui/confirm.json)、[剧情对话框](resources/ui/dialogue.json)、[分支选项](resources/ui/choices.json)、[历史回看](resources/ui/backlog.json)和[音乐鉴赏](resources/ui/music.json)均使用 [UI 运行时](src/ui/)。项目资源管理器读取布局，[项目组件](components/spring.py) 提供双语按钮、花瓣、Logo 和渐变装饰等。各布局可分别省略，缺省时使用引擎内置字典。CG 和立绘鉴赏仍由原来的界面处理。详见 [扩展接口与布局示例](docs/ui.md)。
+[主菜单](resources/ui/title.json)、[设置分页](resources/ui/settings.json)、[存读档列表](resources/ui/slots.json)、[确认弹窗](resources/ui/confirm.json)、[剧情对话框](resources/ui/dialogue.json)、[分支选项](resources/ui/choices.json)、[历史回看](resources/ui/backlog.json)、[音乐鉴赏](resources/ui/music.json)、[CG 画廊](resources/ui/cg.json)和[立绘鉴赏](resources/ui/characters.json)均使用 [UI 运行时](src/ui/)。项目资源管理器读取布局，[项目组件](components/spring.py) 提供双语按钮、花瓣、Logo 和渐变装饰等。各布局可分别省略，缺省时使用引擎内置字典。详见 [扩展接口与布局示例](docs/ui.md)。
 
 **请只运行可信项目**。配置了 `[ui].module` 的项目启动时会运行指定的 Python 模块。普通 JSON 布局只使用已注册的名字。
 
@@ -340,7 +340,7 @@ ss.save_thumbnail(slot=1, png_bytes)
 
 | 模式 | 说明 |
 |------|------|
-| `CGGallery` | 4 列缩略图网格 → 点击全屏查看 → 左右翻页（仅已解锁）。未解锁灰色占位。 |
+| `CGGallery` | 虚拟缩略图网格，左右键切换已解锁大图，滚轮缩放，拖动平移，Home 复位。 |
 | `MusicRoom` | 垂直曲目列表 + 播放/暂停 + 进度条。按旗标解锁。滚动列表。 |
 | `CharacterViewer` | 左侧面板角色选择 → 部件切换变体（表情/服装/姿态）→ 截图保存 PNG。 |
 

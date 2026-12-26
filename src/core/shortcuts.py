@@ -69,6 +69,10 @@ def dispatch(game: Game, symbol: int, modifiers: int) -> None:
         elif symbol in (key.ENTER, key.SPACE, key.NUM_ENTER):
             game.story_menu.navigate(0, game.state == GameState.NOVEL)
         return
+    if game.state in (GameState.CG_GALLERY, GameState.CHARACTER_VIEWER):
+        gallery = game.cg_gallery if game.state == GameState.CG_GALLERY else game.character_viewer
+        gallery.handle_key(symbol, shift)
+        return
     if game.state == GameState.MUSIC_ROOM:
         game.music_room.handle_key(symbol, shift)
         return

@@ -35,6 +35,51 @@ def test_shortcut_dispatch():
             panel = ui.settings
             menu = game.story_menu
             press = window.on_key_press
+            from contextlib import chdir
+            game.flags.update(radio_seen=True, pier_seen=True)
+            with patch.object(game.resource_manager, "get_image", wraps=game.resource_manager.get_image) as load:
+                game._on_menu_select(tag="cg_gallery")
+                gallery = game.cg_gallery
+                game.update(.4)
+                window.on_draw()
+                game.on_click(965, 370)
+                assert gallery._index is None
+                assert not any("两封信" in str(c) for c in load.call_args_list)
+            game.on_click(268, 370)
+            assert gallery._index == 0
+            press(key.LEFT, 0)
+            assert gallery._index == 1
+            game.update(.4)
+            window.on_mouse_scroll(640, 360, 0, 3)
+            game.on_click(640, 360)
+            game.handle_mouse_drag(750, 310)
+            game.handle_mouse_release(750, 310)
+            game.update(.1)
+            window.on_draw()
+            image = gallery.ui.by_id["viewer"]
+            assert image.zoom > 1 and image.dx > 0
+            press(key.HOME, 0)
+            assert image.zoom == 1 and image.dx == 0
+            press(key.ESCAPE, 0)
+            assert game.state == GameState.CG_GALLERY and gallery._index is None
+            press(key.ESCAPE, 0)
+            assert game.state == GameState.TITLE and not gallery.visible
+            game._on_menu_select(tag="character_viewer")
+            viewer = game.character_viewer
+            game.on_click(216, 454)
+            assert viewer._current_char == "mio"
+            press(key.RIGHT, 0)
+            game.update(.4)
+            old = viewer.ui.by_id["viewer"].paths
+            with patch.object(game.resource_manager, "get_image", return_value=None):
+                press(key.RIGHT, 0)
+            assert viewer.ui.by_id["viewer"].paths == old
+            with chdir(root):
+                game.on_click(1100, 93)
+                window.on_draw()
+                assert any(p.stat().st_size > 1000 for p in Path(".").glob("screenshot_*.png"))
+            press(key.ESCAPE, 0)
+            assert not viewer.visible and game.state == GameState.TITLE
             game._on_menu_select(tag="new_game")
             for _ in range(6):
                 game.update(.15)

@@ -123,16 +123,15 @@ class TestPortraitViewer(_UIBase):
         viewer.load_config()
         viewer.show()
         for char_id in ("sora", "mio"):
-            button = next(b for b in viewer._char_buttons if b["char_id"] == char_id)
-            rect = button["rect"]
-            viewer.handle_click(rect.x + 5, rect.y + 5)
+            row = viewer.listing("characters").rows[list(viewer._characters).index(char_id)]
+            rect = row.bounds
+            viewer.handle_click(rect.x + 40, 720-rect.y-25)
             self.assertEqual(viewer._current_char, char_id)
-            for _ in viewer._characters[char_id]["portraits"]:
-                viewer._cycle_part("表情")
-                self.assertIsNotNone(viewer._current_sprite)
+            for i, (_, path) in enumerate(viewer._variants[char_id]):
+                viewer.select_variant(i)
+                self.assertEqual(viewer.ui.by_id["viewer"].paths, (path,))
         viewer.hide()
-        self.assertIsNone(viewer._current_sprite)
-
+        self.assertFalse(viewer.ui.nodes)
 
 class TestDialogBox(_UIBase):
     """DialogBox 打字机效果、点击推进、历史记录测试。"""

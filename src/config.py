@@ -72,6 +72,8 @@ class AppConfig:
     choices_layout: str | None = None
     backlog_layout: str | None = None
     music_layout: str | None = None
+    cg_layout: str | None = None
+    characters_layout: str | None = None
     ui_module: Path | None = None
 
     @classmethod
@@ -86,5 +88,6 @@ class AppConfig:
             slots_layout=project.slots_layout, confirm_layout=project.confirm_layout,
             dialogue_layout=project.dialogue_layout, choices_layout=project.choices_layout,
             backlog_layout=project.backlog_layout, music_layout=project.music_layout,
+            cg_layout=project.cg_layout, characters_layout=project.characters_layout,
             ui_module=project.ui_module,
         )

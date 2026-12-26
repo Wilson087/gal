@@ -202,6 +202,7 @@ class Game:
             config_path=self.config.gallery_data,
             event_bus=self.events,
         )
+        self.cg_gallery.configure(self.resource_manager, self.config.cg_layout, register_ui)
         self.cg_gallery.load_config()
         self.register("cg_gallery", self.cg_gallery)
 
@@ -229,6 +230,7 @@ class Game:
             resource_manager=self.resource_manager,
             config_path=self.config.character_data,
         )
+        self.character_viewer.configure(self.resource_manager, self.config.characters_layout, register_ui)
         self.character_viewer.load_config()
         self._portrait_files = self.character_viewer.portraits
         self.register("character_viewer", self.character_viewer)
@@ -358,9 +360,8 @@ class Game:
         else:
             # 鉴赏模式：绘制 Batch 中的 UI 元素
             self.layers.batch.draw()
-            if self._state == GameState.CG_GALLERY:
-                self.cg_gallery.draw()
-            # MusicRoom / CharacterViewer 的 overlay 如有需要在此
+            if self._state == GameState.CHARACTER_VIEWER:
+                self.character_viewer.draw()
 
         self.events.emit(Event.DRAW)
         if (self._notice_time and not self.story_menu.mode and not self.ui_manager.settings.visible
@@ -459,6 +460,10 @@ class Game:
         if self.story_menu.mode:
             self.story_menu.ui.drag(x, self.config.height-y)
             return
+        if self._state in (GameState.CG_GALLERY, GameState.CHARACTER_VIEWER):
+            gallery = self.cg_gallery if self._state == GameState.CG_GALLERY else self.character_viewer
+            gallery.ui.drag(x, self.config.height-y)
+            return
         if self._state == GameState.MUSIC_ROOM:
             self.music_room.ui.drag(x, self.config.height-y)
             return
@@ -468,12 +473,13 @@ class Game:
         if self._state in (GameState.NOVEL, GameState.TITLE):
             if self.ui_manager is not None:
                 self.ui_manager.handle_mouse_drag(x, y)
-        # CG 画廊和立绘鉴赏不使用拖拽
 
     def handle_mouse_release(self, x: int, y: int) -> None:
         """鼠标释放 — 按状态分发。"""
         self.story_menu.ui.cancel_drag()
         self.main_menu.ui.cancel_drag()
+        self.cg_gallery.ui.cancel_drag()
+        self.character_viewer.ui.cancel_drag()
         if self._state == GameState.MUSIC_ROOM:
             self.music_room.release()
             return
@@ -630,7 +636,9 @@ class Game:
         if self._state == GameState.TITLE and not self.ui_manager.settings.visible:
             self.main_menu.ui.scroll(kwargs.get("x", 0), self.config.height-kwargs.get("y", 0), dy)
         elif self._state == GameState.CG_GALLERY:
-            self.cg_gallery.handle_scroll(dy)
+            self.cg_gallery.handle_scroll(dy, kwargs.get("x", 0), kwargs.get("y", 0))
+        elif self._state == GameState.CHARACTER_VIEWER:
+            self.character_viewer.handle_scroll(dy, kwargs.get("x", 0), kwargs.get("y", 0))
         elif self._state == GameState.MUSIC_ROOM:
             self.music_room.handle_scroll(dy, kwargs.get("x", 0), kwargs.get("y", 0))
 
@@ -725,7 +733,7 @@ class Game:
         if self.main_menu is not None:
             self.main_menu.hide()
         # 鉴赏页的半透明底板使用项目背景，不依赖已经卸载的标题组件。
-        if self.state == GameState.TITLE and target != GameState.CHARACTER_VIEWER:
+        if self.state == GameState.TITLE:
             for path in self.config.title_backgrounds:
                 image = self.resource_manager.get_image(path)
                 if image is not None:
@@ -969,6 +977,8 @@ class Game:
         """释放所有子系统资源。"""
         logger.info("引擎关闭中...")
         self.main_menu.hide()
+        self.cg_gallery.hide()
+        self.character_viewer.hide()
         self.music_room.hide(resume=False)
         if self.audio is not None:
             self.audio.shutdown()

@@ -155,6 +155,8 @@ class GameWindow(pyglet.window.Window):  # type: ignore[misc]
         self._game.ui_manager.choice.ui.cancel_drag()
         self._game.main_menu.ui.cancel_drag()
         self._game.music_room.cancel_drag()
+        self._game.cg_gallery.ui.cancel_drag()
+        self._game.character_viewer.ui.cancel_drag()
         self._game.story_menu.ui.cancel_drag()
         self._game.fast_forward = False
         self._game.skip_held = False

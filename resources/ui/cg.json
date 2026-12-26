@@ -1,0 +1,263 @@
+{
+  "type": "Container",
+  "children": [
+    {
+      "type": "Panel",
+      "style": {
+        "x": 64,
+        "y": 147,
+        "width": 1152,
+        "height": 426
+      },
+      "props": {
+        "background": "#FFFDFC",
+        "radius": 28
+      },
+      "children": [
+        {
+          "type": "Label",
+          "style": {
+            "x": 48,
+            "y": 22,
+            "width": 600,
+            "height": 46
+          },
+          "props": {
+            "text": "CG 画廊   /   GALLERY",
+            "align": "left",
+            "size": 21,
+            "foreground": "#E45285",
+            "bold": true
+          }
+        },
+        {
+          "type": "Label",
+          "style": {
+            "x": 870,
+            "y": 24,
+            "width": 210,
+            "height": 46
+          },
+          "props": {
+            "text": {
+              "bind": "count"
+            },
+            "align": "left",
+            "size": 14,
+            "foreground": "#52728F",
+            "bold": false
+          }
+        },
+        {
+          "type": "Ribbon",
+          "style": {
+            "x": 48,
+            "y": 82,
+            "width": 1056,
+            "height": 3
+          },
+          "props": {
+            "start": "#F49FB7",
+            "end": "#82D3D7"
+          }
+        },
+        {
+          "type": "VirtualGrid",
+          "style": {
+            "x": 48,
+            "y": 104,
+            "width": 1056,
+            "height": 250
+          },
+          "id": "cards",
+          "props": {
+            "items": {
+              "bind": "items"
+            },
+            "columns": 3,
+            "gap": 18,
+            "row_height": 250,
+            "step": 250,
+            "template": {
+              "type": "ImageButton",
+              "enabled": {
+                "bind": "unlocked"
+              },
+              "props": {
+                "src": {
+                  "bind": "thumb"
+                },
+                "text": {
+                  "bind": "caption"
+                }
+              },
+              "events": {
+                "click": "open"
+              }
+            }
+          },
+          "children": [
+            {
+              "type": "ScrollBar"
+            }
+          ]
+        },
+        {
+          "type": "Label",
+          "style": {
+            "x": 48,
+            "y": 360,
+            "width": 820,
+            "height": 46
+          },
+          "props": {
+            "text": {
+              "bind": "hint"
+            },
+            "align": "left",
+            "size": 12,
+            "foreground": "#52728F",
+            "bold": false
+          }
+        }
+      ],
+      "visible": {
+        "bind": "grid"
+      }
+    },
+    {
+      "type": "Panel",
+      "visible": {
+        "bind": "full"
+      },
+      "props": {
+        "background": "#192337"
+      },
+      "children": [
+        {
+          "type": "Container",
+          "props": {
+            "clip_children": true
+          },
+          "children": [
+            {
+              "type": "ImageViewer",
+              "id": "viewer",
+              "props": {
+                "src": {
+                  "bind": "image"
+                },
+                "fade": 0.22
+              }
+            }
+          ],
+          "layout": {
+            "type": "AspectRatio"
+          }
+        },
+        {
+          "type": "Container",
+          "visible": {
+            "bind": "multiple"
+          },
+          "children": [
+            {
+              "type": "Button",
+              "style": {
+                "x": 24,
+                "y": 338,
+                "width": 54,
+                "height": 44
+              },
+              "id": "previous",
+              "events": {
+                "click": "previous"
+              },
+              "props": {
+                "text": "‹",
+                "background": "#149BAF",
+                "foreground": "#FFFFFF",
+                "size": 22,
+                "radius": 18
+              }
+            },
+            {
+              "type": "Button",
+              "style": {
+                "x": 1202,
+                "y": 338,
+                "width": 54,
+                "height": 44
+              },
+              "id": "next",
+              "events": {
+                "click": "next"
+              },
+              "props": {
+                "text": "›",
+                "background": "#149BAF",
+                "foreground": "#FFFFFF",
+                "size": 22,
+                "radius": 18
+              }
+            }
+          ]
+        },
+        {
+          "type": "Panel",
+          "style": {
+            "x": 24,
+            "y": 652,
+            "width": 334,
+            "height": 44
+          },
+          "props": {
+            "background": "#192337",
+            "radius": 18,
+            "opacity": 195
+          },
+          "children": [
+            {
+              "type": "Label",
+              "style": {
+                "x": 22,
+                "y": 0,
+                "width": 300,
+                "height": 46
+              },
+              "props": {
+                "text": {
+                  "bind": "title"
+                },
+                "align": "left",
+                "size": 13,
+                "foreground": "#FFFFFF",
+                "bold": false
+              }
+            }
+          ]
+        },
+        {
+          "type": "Button",
+          "style": {
+            "x": 566,
+            "y": 652,
+            "width": 148,
+            "height": 44
+          },
+          "id": "reset",
+          "events": {
+            "click": "reset"
+          },
+          "props": {
+            "text": "适应窗口",
+            "background": "#149BAF",
+            "foreground": "#FFFFFF",
+            "size": 13,
+            "radius": 18
+          }
+        }
+      ]
+    }
+  ]
+}

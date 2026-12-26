@@ -1,0 +1,291 @@
+{
+  "type": "Panel",
+  "style": {
+    "x": 64,
+    "y": 36,
+    "width": 1152,
+    "height": 648
+  },
+  "props": {
+    "background": "#FFFDFC",
+    "radius": 28
+  },
+  "children": [
+    {
+      "type": "Label",
+      "style": {
+        "x": 46,
+        "y": 23,
+        "width": 560,
+        "height": 46
+      },
+      "props": {
+        "text": "立绘鉴赏   /   CHARACTER",
+        "align": "left",
+        "size": 20,
+        "foreground": "#E45285",
+        "bold": true
+      }
+    },
+    {
+      "type": "Ribbon",
+      "style": {
+        "x": 46,
+        "y": 82,
+        "width": 1058,
+        "height": 3
+      },
+      "props": {
+        "start": "#F49FB7",
+        "end": "#82D3D7"
+      }
+    },
+    {
+      "type": "Label",
+      "style": {
+        "x": 46,
+        "y": 96,
+        "width": 310,
+        "height": 46
+      },
+      "props": {
+        "text": "角色",
+        "align": "left",
+        "size": 16,
+        "foreground": "#52728F",
+        "bold": true
+      }
+    },
+    {
+      "type": "VirtualList",
+      "style": {
+        "x": 46,
+        "y": 143,
+        "width": 336,
+        "height": 112
+      },
+      "id": "characters",
+      "props": {
+        "items": {
+          "bind": "characters"
+        },
+        "row_height": 56,
+        "step": 56,
+        "template": {
+          "type": "Container",
+          "children": [
+            {
+              "type": "Button",
+              "style": {
+                "x": 0,
+                "y": 4,
+                "width": 310,
+                "height": 48
+              },
+              "events": {
+                "click": "character"
+              },
+              "props": {
+                "text": {
+                  "bind": "label"
+                },
+                "selected": {
+                  "bind": "selected"
+                },
+                "radius": 16,
+                "background": "#EAF5F7",
+                "highlight": "#149BAF",
+                "size": 13
+              }
+            }
+          ]
+        }
+      },
+      "children": [
+        {
+          "type": "ScrollBar"
+        }
+      ]
+    },
+    {
+      "type": "Label",
+      "style": {
+        "x": 46,
+        "y": 268,
+        "width": 310,
+        "height": 46
+      },
+      "props": {
+        "text": "立绘差分",
+        "align": "left",
+        "size": 16,
+        "foreground": "#52728F",
+        "bold": true
+      }
+    },
+    {
+      "type": "VirtualList",
+      "style": {
+        "x": 46,
+        "y": 315,
+        "width": 336,
+        "height": 280
+      },
+      "id": "variants",
+      "props": {
+        "items": {
+          "bind": "variants"
+        },
+        "row_height": 56,
+        "step": 56,
+        "template": {
+          "type": "Container",
+          "children": [
+            {
+              "type": "Button",
+              "style": {
+                "x": 0,
+                "y": 4,
+                "width": 310,
+                "height": 48
+              },
+              "events": {
+                "click": "variant"
+              },
+              "props": {
+                "text": {
+                  "bind": "label"
+                },
+                "selected": {
+                  "bind": "selected"
+                },
+                "radius": 16,
+                "background": "#EAF5F7",
+                "highlight": "#149BAF",
+                "size": 13
+              }
+            }
+          ]
+        }
+      },
+      "children": [
+        {
+          "type": "ScrollBar"
+        }
+      ]
+    },
+    {
+      "type": "Panel",
+      "style": {
+        "x": 404,
+        "y": 104,
+        "width": 702,
+        "height": 440
+      },
+      "props": {
+        "background": "#EBF6FA",
+        "radius": 18
+      }
+    },
+    {
+      "type": "Container",
+      "style": {
+        "x": 404,
+        "y": 104,
+        "width": 702,
+        "height": 440
+      },
+      "props": {
+        "clip_children": true
+      },
+      "children": [
+        {
+          "type": "ImageViewer",
+          "id": "viewer",
+          "props": {
+            "src": {
+              "bind": "image"
+            },
+            "fade": 0.22
+          }
+        }
+      ]
+    },
+    {
+      "type": "Label",
+      "style": {
+        "x": 408,
+        "y": 550,
+        "width": 350,
+        "height": 46
+      },
+      "props": {
+        "text": {
+          "bind": "name"
+        },
+        "align": "left",
+        "size": 16,
+        "foreground": "#52728F",
+        "bold": true
+      }
+    },
+    {
+      "type": "Label",
+      "style": {
+        "x": 408,
+        "y": 584,
+        "width": 440,
+        "height": 46
+      },
+      "props": {
+        "text": {
+          "bind": "hint"
+        },
+        "align": "left",
+        "size": 12,
+        "foreground": "#52728F",
+        "bold": false
+      }
+    },
+    {
+      "type": "Button",
+      "style": {
+        "x": 848,
+        "y": 568,
+        "width": 120,
+        "height": 44
+      },
+      "id": "reset",
+      "events": {
+        "click": "reset"
+      },
+      "props": {
+        "text": "重置视图",
+        "background": "#149BAF",
+        "foreground": "#FFFFFF",
+        "size": 13,
+        "radius": 18
+      }
+    },
+    {
+      "type": "Button",
+      "style": {
+        "x": 982,
+        "y": 568,
+        "width": 120,
+        "height": 44
+      },
+      "id": "capture",
+      "events": {
+        "click": "capture"
+      },
+      "props": {
+        "text": "截图",
+        "background": "#149BAF",
+        "foreground": "#FFFFFF",
+        "size": 13,
+        "radius": 18
+      }
+    }
+  ]
+}

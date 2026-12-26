@@ -1,6 +1,6 @@
 # 用 JSON 和 Python 编写游戏界面
 
-《春日来信》在 [game.toml](../game.toml) 中声明了[标题布局](../resources/ui/title.json)、[设置布局](../resources/ui/settings.json)、[存读档列表](../resources/ui/slots.json)、[确认弹窗](../resources/ui/confirm.json)、[剧情对话框](../resources/ui/dialogue.json)、[剧情选项](../resources/ui/choices.json)、[历史回看](../resources/ui/backlog.json)、[音乐鉴赏](../resources/ui/music.json) 和一个 [项目扩展](../components/spring.py)。其他项目可以省略整个 `[ui]`，使用引擎提供的字典菜单，也可以只提供 JSON。
+《春日来信》在 [game.toml](../game.toml) 中声明了[标题布局](../resources/ui/title.json)、[设置布局](../resources/ui/settings.json)、[存读档列表](../resources/ui/slots.json)、[确认弹窗](../resources/ui/confirm.json)、[剧情对话框](../resources/ui/dialogue.json)、[剧情选项](../resources/ui/choices.json)、[历史回看](../resources/ui/backlog.json)、[音乐鉴赏](../resources/ui/music.json)、[CG 画廊](../resources/ui/cg.json)、[立绘鉴赏](../resources/ui/characters.json) 和一个 [项目扩展](../components/spring.py)。其他项目可以省略整个 `[ui]`，使用引擎提供的字典菜单，也可以只提供 JSON。
 
 ```toml
 [ui]
@@ -12,6 +12,8 @@ dialogue = "ui/dialogue.json"
 choices = "ui/choices.json"
 backlog = "ui/backlog.json"
 music = "ui/music.json"
+cg = "ui/cg.json"
+characters = "ui/characters.json"
 module = "components/spring.py"
 ```
 
@@ -57,7 +59,7 @@ module = "components/spring.py"
 - 内置组件有 `Container`、`Repeater`、`ScrollView`、`ScrollBar`、`VirtualList`、`Panel`、`Label`、`Image`、`Button`、`Slider` 和 `Toggle`。图片的 `src` 可为资源路径或候选路径数组，`fit` 支持 `cover` 和 `contain`。
 - 内置布局有 `Absolute`（默认）、`Vertical`、`Horizontal`、`Grid` 和 `Stack`。网格按 `columns` 等分，叠放铺满容器。后绘制的可交互组件优先命中。
 - 标题页提供 `title`、`subtitle`、`backgrounds`、`overlay` 四个绑定值。可用动作有 `new_game`、`load_game`、`cg_gallery`、`music_room`、`character_viewer`、`settings`、`quit`。提供 `id="notice"` 的 Label 可接收引擎短提示。
-- 项目扩展文件在窗口初始化时执行一次。标题页、设置页、剧情对话框、剧情选项、历史回看和音乐鉴赏各有一个运行实例，存读档与弹窗共用一个实例。配置了项目布局的实例会各自调用一次 `register(ui)`。避免在注册回调中执行一次性的全局副作用。重新进入页面时会重新读取 JSON。编辑 Python 扩展后需重启。
+- 项目扩展文件在窗口初始化时执行一次。标题页、设置页、剧情对话框、剧情选项、历史回看和三个鉴赏页面各有一个运行实例，存读档与弹窗共用一个实例。配置了项目布局的实例会各自调用一次 `register(ui)`。避免在注册回调中执行一次性的全局副作用。重新进入页面时会重新读取 JSON。编辑 Python 扩展后需重启。
 - `Panel` 的 `opacity` 控制自身底色的不透明度，范围为 0 到 255，不影响子组件。节点的 `visible` 和 `enabled` 支持布尔值或 `{"bind": "名称"}`。通过 `set_value` 改变这两个标志时，运行时重新布局并更新可交互区域。
 
 ## 设置分页
@@ -220,6 +222,14 @@ module = "components/spring.py"
 - 空格播放或暂停，左右键切歌，Tab 和上下键移动焦点，Enter 确认，Page Up / Page Down 翻动曲目列表。Esc、右键或统一返回按钮离开。
 
 通用虚拟列表提供 `update_row(index, **values)` 更新行数据，例如播放状态变化时只刷新对应条目。行高仍需在列表构建时确定。`reveal(index)` 会把指定行滚动到可见范围，已经完整可见的行保持原位。
+
+## CG 画廊与立绘鉴赏
+
+`[ui].cg` 和 `[ui].characters` 可以各自省略，此时使用 [内置字典](../src/graphics/gallery_default.py)。资产与解锁条件仍由 `resources/data/gallery.json` 和 `resources/data/characters.json` 定义。
+
+- 画廊的 `cards` 是 `VirtualGrid`，按 `columns` 列、`gap` 列间距和 `row_height` 行高复用图片按钮。绑定 `items`，模板使用 `thumb`、`caption` 和 `unlocked`。未解锁项传入空图片路径。用 `open` 打开，`previous`、`next` 切图，`grid` 返回。页面绑定 `grid`、`full`、`multiple`、`count`、`title`、`hint` 及 `image`。
+- 立绘页使用 `characters`、`variants` 两个同名列表和数据绑定。条目绑定 `label` 与 `selected`，动作分别为 `character` 和 `variant`。完整立绘单张显示，`portraits` 仍用于剧情表情映射。`capture` 在下一次绘制时把当前界面保存成运行目录下带微秒时间戳的 PNG。
+- 两页共用 `id="viewer"` 的 `ImageViewer`，绑定 `src` 到 `image`。父容器可设 `clip_children: true`，`AspectRatio` 布局可通过 `ratio` 规定居中区域比例。滚轮在 1 至 4 倍间缩放，拖动平移，Home 或 `reset` 复位。左右键切图或切换差分。
 
 ## 自定义组件和布局
 
