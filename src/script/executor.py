@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 from pathlib import Path
-from typing import Any, Generator
+from typing import TYPE_CHECKING, Any, Generator
 
 from config import MAX_SCRIPT_ADVANCE
 from systems.files import ResourceFiles
@@ -25,6 +25,10 @@ from .commands import (
 )
 from .parser import parse
 
+if TYPE_CHECKING:
+    from core import Game
+
+
 logger = logging.getLogger(__name__)
 
 
@@ -34,9 +38,9 @@ class ScriptExecutor:
     通过 `update()` 驱动，支持跳转、条件分支、选项等待。
     """
 
-    def __init__(self, game: Any, *, resources: ResourceFiles | None = None) -> None:
+    def __init__(self, game: Game, *, resources: ResourceFiles | None = None) -> None:
         self._resources = resources
-        self._game: Any = game
+        self._game: Game = game
         self._commands: list[Command] = []
         self.filepath = ""
         self._revision = self._flow = ""
