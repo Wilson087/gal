@@ -171,6 +171,20 @@ class VirtualList(ScrollView):
             for child in node.children:
                 VirtualList._bind(child, row)
 
+    def refresh_heights(self) -> None:
+        """模板首次布局后按实测尺寸修正高度，保留贴底状态。"""
+        if not self._height_key:
+            return
+        self._at_end = self.offset == self.maximum
+        self._starts = [0.]
+        for row in self.items:
+            h = row[self._height_key]
+            if not isinstance(h, (float, int)) or h <= 0 or not isfinite(h):
+                raise ValueError("无效行高")
+            self._starts.append(self._starts[-1]+h)
+        self._indices = [-1]*len(self.rows)
+        self.layout_pending = True
+
     def update_row(self, index: int, **values: object) -> None:
         """局部更新一行的绑定。高度索引在构建时确定，变更行高需要重建列表。"""
         if not 0 <= index < len(self.items):

@@ -3,7 +3,8 @@ from math import ceil
 
 from pyglet.graphics import Batch, Group
 
-from ui import ScrollView
+from ui import Label, ScrollView, VirtualList
+from .typography import wrap_lines
 from .dialogue import StoryLayer
 
 
@@ -54,19 +55,29 @@ class BacklogViewer(StoryLayer):
             self._entries = history
         entries: list[dict[str, object]] = []
         # 复用一屏的文本对象，长篇读档后也不必创建几百个隐藏标签。
-        columns = max(1, int(800 / (ceil(self._size*96/72)+1)))
         for i, entry in enumerate(self._entries):
             text = entry.get("text", "")
-            lines = sum(max(1, ceil(len(line)/columns)) for line in text.split("\n"))
             speaker = entry.get("speaker", "")
             entries.append(dict(number=f"{i+1:03d}", speaker=speaker or "旁白", text=text,
                                 narrator=not speaker, font=self._font, size=self._size,
-                                height=max(76, lines*ceil(self._size*1.9)+18)))
+                                height=76))
         values = dict(title="对话回看   /   HISTORY" if entries else "对话回看   /   暂无历史记录",
                       count=f"共 {len(entries)} 条", entries=entries, empty=not entries)
         root = (self.ui.load(self._layout, **values) if self._layout
                 else self.ui.build(default_backlog(), **values))
         self.ui.show(root, self._canvas)
+        view = self.view
+        if isinstance(view, VirtualList) and view.rows:
+            body = next((n for n in self.ui.nodes if isinstance(n, Label)
+                         and n.bindings.get("text") == "text"), None)
+            if body:
+                for row in entries:
+                    lines = wrap_lines(str(row["text"]), body.bounds.width, body.font, body.size)
+                    row["text"] = "\n".join(lines)
+                    row["height"] = max(76, len(lines)*ceil(body.size*1.9)+24)
+                view.refresh_heights()
+                self.ui.relayout(self._canvas)
+                self.ui.update(0)
         if not isinstance(self.ui.by_id.get("history"), ScrollView):
             self.hide()
             raise ValueError("回看布局需要 id 为 history 的滚动容器")

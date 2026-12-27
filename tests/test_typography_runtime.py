@@ -56,6 +56,10 @@ def test_chinese_dialogue_wraps_across_dpi_changes():
             args[0].draw()
             history.hide()
             assert row not in _widths
+        sample = next(line for line in lines if "我低头看着我们三个人" in line)
+        history.show([{"speaker": "", "text": sample}])
+        assert not history.view.items[0]["text"].endswith(chr(10)+"。")
+        history.hide()
         box.reset()
         assert body not in _widths
         window.close()

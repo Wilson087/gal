@@ -45,6 +45,7 @@ class ScriptExecutor:
         self.filepath = ""
         self._revision = self._flow = ""
         self._choices: dict[str, int] = {}
+        self._dialogue_ids: dict[int, str] = {}
         self._pc: int = 0
         self._labels: dict[str, int] = {}
         self._current: Generator[None, None, None] | None = None
@@ -102,17 +103,31 @@ class ScriptExecutor:
         # 语义版本忽略注释与空行。流程版本允许补写对白，但不允许流程或舞台指令改变。
         def digest(commands: list[Command]) -> str:
             # 非流程的音效变体与演出提示不改变既有 v3 节点身份。
-            records = [(type(c).__name__, {k: v for k, v in vars(c).items() if k not in ("cue", "take")})
+            records = [(type(c).__name__, {k: v for k, v in vars(c).items() if k not in ("cue", "take", "marks", "fade")})
                        for c in commands]
             return hashlib.sha256(json.dumps(records, sort_keys=True).encode()).hexdigest()
 
         self._revision = digest(self._commands)
         self._flow = digest([c for c in self._commands if not isinstance(c, DialogueCommand)])
+        self._dialogue_ids.clear()
+        counts: dict[str, int] = {}
+        label = ""
+        for i, command in enumerate(self._commands):
+            if isinstance(command, LabelCommand):
+                label = command.label
+            if isinstance(command, DialogueCommand):
+                key = json.dumps([self.filepath, self._revision, label, command.speaker, command.text])
+                counts[key] = counts.get(key, 0)+1
+                self._dialogue_ids[i] = hashlib.sha256(f"{key}/{counts[key]}".encode()).hexdigest()
 
         logger.debug(
             "脚本已加载: %s (%d 命令, %d 标签)",
             filepath, len(self._commands), len(self._labels),
         )
+
+    @property
+    def dialogue_id(self) -> str:
+        return self._dialogue_ids.get(self._pc, "")
 
     def start(self) -> None:
         """开始 / 重新开始执行脚本。"""

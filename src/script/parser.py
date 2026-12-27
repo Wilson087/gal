@@ -528,9 +528,16 @@ class Parser:
         self.debug_builder.append_command(
             script_debug.Command(t.value, c_l=c_t.location, p_l=t.location)
         )
-        return SceneCommand(
-            scene_id=t.value
-        )
+        fade = .42
+        suffix = self._lexer.peek(None)
+        if suffix and suffix.type == TokenType.LITERAL and suffix.value == "[fade":
+            self._lexer.next()
+            self._get_token(self._check_t(TokenType.COLON), self._err("转场标签缺少冒号"))
+            raw = self._get_token(self._is_literal, self._err("缺少转场时长")).value
+            if not re.fullmatch(r"[0-9]+(?:[.][0-9]+)?\]", raw) or float(raw[:-1]) > 30:
+                raise ScriptSyntaxError("转场时长应为 0 至 30 秒")
+            fade = float(raw[:-1])
+        return SceneCommand(scene_id=t.value, fade=fade)
     
     def _bgm(self) -> BGMCommand:
         c_t = self._lexer.next()
@@ -752,6 +759,13 @@ class Parser:
             speaker = text
             text = self._lexer.next().value
 
+        marks = []
+        parts = re.split(r"\{\{([\w-]+)\}\}", text)
+        offset = 0
+        for i in range(1, len(parts), 2):
+            offset += len(parts[i-1])
+            marks.append((offset, parts[i]))
+        text = "".join(parts[::2])
         voice = None
         pose = None
         # 差分附着在对白上，不增加命令序号，旁白也可指定画面中的角色。
@@ -777,7 +791,7 @@ class Parser:
             script_debug.Command((speaker, text), c_l=token.location, p_l=t.location if t is not None else token.location)
         )
 
-        return DialogueCommand(speaker=speaker, text=text, voice=voice, pose=pose, cue=cue)
+        return DialogueCommand(speaker=speaker, text=text, voice=voice, pose=pose, cue=cue, marks=tuple(marks))
 
     def parse(self) -> Generator[Command]:
         while (t := self._lexer.peek(None)) is not None:

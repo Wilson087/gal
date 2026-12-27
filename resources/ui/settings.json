@@ -152,9 +152,13 @@
             "type": "Label",
             "style": {"extends": "note", "x": 5, "y": 278},
             "props": {"text": "Shift + F2 快速保存，Shift + F3 快速读取。快速进度独立于手动存档。"}
+          },
+          {
+            "type": "Toggle", "id": "read_only_skip", "style": {"x": 5, "y": 334, "width": 240, "height": 72},
+            "props": {"label": "仅跳已读", "value": {"bind": "read_only_skip"}}, "events": {"change": "preference"}
           }
         ],
-        "props": {"title": "程序", "english": "PROGRAM", "help": "调整持续快进与按住 Ctrl 快进的速度。遇到选项自动停止。"},
+        "props": {"title": "程序", "english": "PROGRAM", "help": "F7 和 Ctrl 共用快进设置。仅跳已读遇新句停下，关闭则跳过全部对白。"},
         "id": "program"
       },
       {

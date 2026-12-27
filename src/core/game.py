@@ -54,6 +54,14 @@ class Game:
 
         # ── Layer 0 — 变量 / 旗标 ────────────────────────
         self.flags: dict[str, bool] = {}
+        self._read_path = Path(config.save_path) / "read.json"
+        self._read_ids: set[str] = set()
+        try:
+            read_ids = json.loads(self._read_path.read_text(encoding="utf8"))
+            if isinstance(read_ids, list):
+                self._read_ids.update(k for k in read_ids if isinstance(k, str))
+        except (ValueError, OSError):
+            pass
         self._progress = Path(config.save_path) / "unlocks.json"
         try:
             keys = json.loads(self._progress.read_text(encoding="utf-8"))
@@ -69,6 +77,10 @@ class Game:
         self._scene_id = self._track = ""
         self._poses: dict[str, CharEntry] = {}
         self._cues: dict[str, object] = {}
+        self._line_stage: list[CharEntry] | None = None
+        self._moves: dict[str, float] = {}
+        self._muted_until = 0
+        self._fade_duration = .42
         self._resuming = False
         self.variable_bank: dict[str, object] = {}
 
@@ -255,6 +267,9 @@ class Game:
             resource_manager=self.resource_manager,
             event_bus=self.events,
         )
+        self.ui_manager.dialog.on_mark = self._mark
+        self.ui_manager.dialog.on_settle = self._settle
+        self.ui_manager.dialog.on_read = self._mark_read
         self.ui_manager.dialog.configure(
             self.resource_manager, self.config.dialogue_layout, register_ui)
         self.ui_manager.choice.configure(
@@ -304,7 +319,28 @@ class Game:
         self._notice.text = message
         self._notice_time = 1.6
 
+    def _mark_read(self) -> None:
+        identity = self.script_executor.dialogue_id
+        if identity:
+            self._read_ids.add(identity)
+
+    def _save_read(self) -> None:
+        if self._read_ids:
+            try:
+                tmp = self._read_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(sorted(self._read_ids)), encoding="utf8")
+                tmp.replace(self._read_path)
+            except OSError:
+                logger.warning("无法保存已读记录")
+
+    def _unread_stop(self) -> bool:
+        return (self.ui_manager.settings.preferences.read_only_skip
+                and self.script_executor.dialogue_id not in self._read_ids)
+
     def start_skip(self, *, held: bool) -> None:
+        if self._unread_stop():
+            self.notify("已到未读对白")
+            return
         self.skip_held = held
         self._skip_time = 0
         self.fast_forward = True
@@ -343,7 +379,7 @@ class Game:
             return
         if self._fade_remaining > 0:
             self._fade_remaining = max(0.0, self._fade_remaining - dt)
-            self._scene_fade.opacity = round(255 * (self._fade_remaining / .42) ** 2)
+            self._scene_fade.opacity = round(255 * (self._fade_remaining / self._fade_duration) ** 2)
         if self._state == GameState.NOVEL:
             self.script_executor.update()
             if self.fast_forward and self.ui_manager.dialog.visible and not self.ui_manager.choice.visible:
@@ -352,6 +388,10 @@ class Game:
                     self.ui_manager.dialog.finish(last_page=True)
                     self.script_executor.on_dialogue_next()
                     self._skip_time = 0
+            dialog = self.ui_manager.dialog
+            if dialog.skipping != self.fast_forward:
+                dialog.skipping = self.fast_forward
+                dialog.ui.set_value("auto_label", dialog.auto_label)
             self.layers.update(dt)
             self.ui_manager.update(dt)
         elif self._state == GameState.TITLE:
@@ -508,6 +548,10 @@ class Game:
         if not scene_id or self.resource_manager is None or self.layers is None:
             return
         self.audio.stop_stage()
+        self._moves.clear()
+        self._line_stage = None
+        self.ui_manager.dialog.marks = ()
+        self.ui_manager.dialog.delay = 0.
         self._scene_id = scene_id
         self._poses.clear()
         # 清除上一场景的立绘
@@ -522,16 +566,57 @@ class Game:
             img = self.resource_manager.get_image(path)
             if img is not None:
                 self.layers.set_background(img)
-                self._fade_remaining = .42
-                self._scene_fade.opacity = 255
+                self._fade_duration = float(kwargs.get("fade", .42))
+                self._fade_remaining = 0. if self.fast_forward else self._fade_duration
+                self._scene_fade.opacity = 255 if self._fade_remaining else 0
                 logger.info("场景背景已设置: %s", path)
                 return
         logger.warning("场景背景未找到: %s", scene_id)
+
+    def _stage_entries(self) -> list[CharEntry]:
+        return [CharEntry(name, entry.pose, entry.position, actor.opacity, actor.snapshot())
+                for name, entry in self._poses.items()
+                if (actor := self._char_sprites.get(name)) is not None]
+
+    def _settle(self) -> None:
+        for name, x in self._moves.items():
+            actor = self._char_sprites.get(name)
+            if actor and actor.alive:
+                actor.set_position(x-actor.sprite.width/2, actor.y)
+        self._moves.clear()
+
+    def _mark(self, name: str, instant: bool, muted: bool) -> float:
+        cue = self._cues.get(name)
+        if not isinstance(cue, dict):
+            logger.warning("未知演出标记 %s", name)
+            return 0.
+        instant = instant or self.fast_forward
+        sound = cue.get("sound")
+        if isinstance(sound, str) and not instant and not muted:
+            self._stage_sound(sound)
+        char = str(cue.get("actor", ""))
+        pose = cue.get("pose")
+        if isinstance(pose, str):
+            self._on_pose(char, pose)
+        actor = self._char_sprites.get(char)
+        x = cue.get("x")
+        duration = 0.
+        if actor and isinstance(x, (int, float)):
+            self._moves[char] = self.config.width*min(1., max(0., x))
+            duration = 0. if instant else .38
+            actor.move_to(self._moves[char]-actor.sprite.width/2, actor.y, duration)
+        if instant:
+            return 0.
+        delay = cue.get("delay", 0.)
+        return max(duration, min(5., float(delay))) if isinstance(delay, (int, float)) else duration
 
     def _on_dialogue(self, **kwargs: Any) -> None:
         """对话事件：显示在 DialogBox。"""
         if self.ui_manager is None:
             return
+        if self.fast_forward and self._unread_stop():
+            self.fast_forward = self.skip_held = False
+            self.notify("已到未读对白")
         speaker = str(kwargs.get("speaker", ""))
         text = str(kwargs.get("text", ""))
         voice = kwargs.get("voice")
@@ -539,6 +624,9 @@ class Game:
         self.audio.stop_voice()
         if voice:
             self._play_clip("voice", voice)
+        self._settle()
+        marks = kwargs.get("marks", ())
+        self._line_stage = self._stage_entries() if marks else None
         cue = self._cues.get(str(kwargs.get("cue", "")))
         label = ""
         delay = 0.
@@ -558,7 +646,9 @@ class Game:
                     target = self.config.width*min(1., max(0., x))-actor.sprite.width/2
                     actor.move_to(target, actor.y, 0. if quick else .48)
         self._resuming = False
-        self.ui_manager.dialog.show_text(speaker, text, voice, delay=delay, cue_label=label)
+        self.ui_manager.dialog.show_text(speaker, text, voice, delay=delay, cue_label=label,
+                                         marks=marks, muted_until=self._muted_until)
+        self._muted_until = 0
 
     def _play_clip(self, channel: Literal["voice", "se"], name: str) -> bool:
         for ext in ("", ".ogg", ".wav", ".mp3"):
@@ -704,7 +794,10 @@ class Game:
             for i, opt in enumerate(options)
         ]
         self._unlock(self.script_executor.flags)
+        self._save_read()
         self.fast_forward = False
+        self._settle()
+        self._line_stage = None
         self.ui_manager.choice.show(choices)
 
     def _on_choice_selected(self, **kwargs: Any) -> None:
@@ -712,6 +805,10 @@ class Game:
         index = kwargs.get("index", -1)
         if index >= 0:
             if self.script_executor is not None:
+                from script.commands import ChoiceCommand
+                cmd = self.script_executor.current_command
+                if isinstance(cmd, ChoiceCommand) and index < len(cmd.choices):
+                    self.ui_manager.dialog.record_choice(cmd.choices[index][0])
                 self.script_executor.on_choice_selected(index)
             else:
                 logger.error("无法处理选项: script_executor 未初始化")
@@ -826,6 +923,7 @@ class Game:
 
     def _return_to_title(self) -> None:
         """返回标题画面。"""
+        self._save_read()
         if self.script_executor is not None and self.script_executor.running:
             self.script_executor.running = False
         if self.audio is not None:
@@ -954,14 +1052,12 @@ class Game:
                 history = self.ui_manager.dialog.history_with_current()
             data = SaveData(script_file=exe.filepath, line_index=exe.checkpoint,
                             flags=exe.flags.copy(), background_id=self._scene_id,
-                            characters_on_screen=[
-                                CharEntry(name, entry.pose, entry.position, actor.opacity, actor.snapshot())
-                                for name, entry in self._poses.items()
-                                if (actor := self._char_sprites.get(name)) is not None
-                            ], bgm_file=self._track,
+                            characters_on_screen=self._line_stage if self._line_stage is not None and not exe.waiting_choice
+                            else self._stage_entries(), bgm_file=self._track,
                             dialogue_history=history,
                             vars={k: v for k, v in self.variable_bank.items() if isinstance(v, int)},
-                            extra_data={"preview": preview, "checkpoint": True, "identity": identity})
+                            extra_data={"preview": preview, "checkpoint": True, "identity": identity,
+                                        "fired": self.ui_manager.dialog.fired if self._line_stage is not None and not exe.waiting_choice else 0})
             if quick:
                 self.notify("已快速保存" if self.quick_saves.save(0, data) else "快速保存失败")
                 return
@@ -1003,6 +1099,10 @@ class Game:
             self.notify("旧存档无法完整核对剧情位置")
         self.events.off(Event.DIALOGUE_NEXT, self.script_executor.on_dialogue_next)
         self.audio.stop_stage()
+        self._moves.clear()
+        self._line_stage = None
+        fired = data.extra_data.get("fired", 0)
+        self._muted_until = fired if isinstance(fired, int) else 0
         self._resuming = (data.version == 3 or bool(data.extra_data.get("checkpoint"))) and not isinstance(
             candidate.current_command, ChoiceCommand)
         self.script_executor = candidate
@@ -1060,6 +1160,7 @@ class Game:
     def shutdown(self) -> None:
         """释放所有子系统资源。"""
         logger.info("引擎关闭中...")
+        self._save_read()
         self.main_menu.hide()
         self.cg_gallery.hide()
         self.character_viewer.hide()

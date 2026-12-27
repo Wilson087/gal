@@ -22,7 +22,7 @@ FUNCTIONS = {
     "F4": Binding("title", "回标题", "确认后返回标题画面，未保存的进度会丢失。"),
     "F5": Binding("history", "回看", "查看最近的对话，也可以按 Page Up。"),
     "F6": Binding("auto", "自动", "开关自动播放。选项出现时等待你选择。"),
-    "F7": Binding("skip", "跳过", "开关持续快进，遇到选项时停止。"),
+    "F7": Binding("skip", "跳过", "持续快进。仅跳已读时遇新句停止，遇选项总是停止。"),
     "F8": Binding("settings", "设置", "打开或关闭系统设置。"),
     "F9": Binding("replay", "重播", "重播本句的角色语音。没有配音时会显示提示。"),
     "F11": Binding("fullscreen", "全屏", "在全屏和窗口之间切换，也可以按 Alt + Enter。"),
@@ -32,7 +32,7 @@ HELP = {name: item.help for name, item in FUNCTIONS.items()}
 HELP.update({
     "Esc": "取消或返回上一层。阅读时打开设置，右键也可以返回。",
     "Tab": "将焦点移到下一项，Shift + Tab 移到上一项。",
-    "Ctrl": "按住快进，松开恢复。遇到选项自动停下。",
+    "Ctrl": "按住快进，松开恢复。遵循仅跳已读设置，遇选项停止。",
     "Shift": "Shift + F2 快速保存，Shift + F3 快速读取，Shift + Tab 反向移动。",
     "Alt": "Alt + Enter 切换全屏，和 F11 功能相同。",
     "Enter": "显示整句、继续阅读或确认当前选择。",

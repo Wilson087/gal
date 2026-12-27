@@ -150,6 +150,7 @@ class SettingsPanel:
         values.update({f"limits.{k}": v for k, v in RANGES.items()})
         values.update({f"confirm.{k}": v for k, v in self.preferences.confirm.items()})
         values["help"] = ""
+        values["read_only_skip"] = self.preferences.read_only_skip
         values.update(speaker=self.preview_speaker, preview=self.preview_text,
                       fullscreen=self._fullscreen_text(), back="返回游戏" if on_title else "返回菜单")
         root = (self.ui.load(self._layout, **values) if self._layout
@@ -237,12 +238,14 @@ class SettingsPanel:
     def reset_defaults(self) -> None:
         self.preferences.confirm.update(CONFIRMATIONS)
         self.preferences.values.update(DEFAULTS)
+        self.preferences.read_only_skip = False
         self.preferences.fullscreen = False
         self.apply_preferences(self.preferences)
         self.preferences.save()
 
     def apply_preferences(self, preferences: Preferences) -> None:
         self.preferences = preferences
+        self.ui.set_value("read_only_skip", preferences.read_only_skip)
         for key, value in preferences.values.items():
             self._change(key, value)
         for key, enabled in preferences.confirm.items():
@@ -254,7 +257,10 @@ class SettingsPanel:
     def _write(self, event: UIEvent) -> None:
         key = event.target.bindings["value"]
         value = event.value
-        if key.startswith("confirm.") and isinstance(value, bool):
+        if key == "read_only_skip" and isinstance(value, bool):
+            self.preferences.read_only_skip = value
+            self.ui.set_value(key, value)
+        elif key.startswith("confirm.") and isinstance(value, bool):
             self.preferences.confirm[key.removeprefix("confirm.")] = value
             self.ui.set_value(key, value)
         elif key in DEFAULTS and isinstance(value, (int, float)):

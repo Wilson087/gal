@@ -11,6 +11,8 @@ from core.events import Event, EventBus
 from ui import Button, Component, Fill, Label, Primitive, Rect, Repeater, Text, UIEvent, UIRuntime, color
 from .spring import approach, enter, tint
 from .ui_renderer import PygletRenderer
+from .typography import wrap_lines
+from ui import Box, ScrollView, Vertical
 
 if TYPE_CHECKING:
     from systems.resource import ResourceManager
@@ -105,7 +107,8 @@ class ChoiceButton(Button):
                  highlight: str = "#E45285", radius: float = 26):
         super().__init__(text, background, foreground, highlight, radius, size)
         self.font = font
-        self.delay = index * .055
+        self.lines = [text]
+        self.delay = min(index, 5) * .055
         self.age = self.level = self.appear = 0.
 
     def update(self, dt: float) -> None:
@@ -121,10 +124,14 @@ class ChoiceButton(Button):
         x = round(b.x - 35*(1-self.appear) + 10*self.level)
         fg = tint(self.foreground, (255, 255, 255), self.level)
         bg = tint(self.background, self.highlight, self.level)
-        yield Fill(Rect(x, b.y, b.width, b.height), bg, self.radius, round(242*self.appear))
-        size = min(self.size, .75*(b.width-48)/max(1, len(self.text)))
-        yield Text(self.text, x+b.width/2, round(b.y+b.height/2), fg,
-                   max(1, size), self.font, opacity=round(255*self.appear))
+        if self.focused:
+            yield Fill(Rect(x-3, b.y-3, b.width+6, b.height+6), (21, 109, 133), self.radius+3)
+        yield Fill(Rect(x, b.y, b.width, b.height), bg, self.radius, round(255*self.appear))
+        line_height = ceil(self.size*1.9)
+        for i, line in enumerate(self.lines):
+            y = b.y+b.height/2+(i-(len(self.lines)-1)/2)*line_height
+            yield Text(line, b.x+b.width/2, round(y), fg, self.size, self.font,
+                       opacity=round(255*self.appear))
 
 
 class StoryLayer:
@@ -168,6 +175,13 @@ class DialogBox(StoryLayer):
         self.waiting_choice = False
         self.delay = 0.
         self.cue_label = ""
+        self.skipping = False
+        self.on_mark: Callable[[str, bool, bool], float] | None = None
+        self.on_settle: Callable[[], None] | None = None
+        self.marks: tuple[tuple[int, str], ...] = ()
+        self.cursor = self._muted_until = 0
+        self._page_start = 0
+        self.on_read: Callable[[], None] | None = None
         self.voice: str | None = None
         self._current_speaker = self._full_text = ""
         self._pages = [""]
@@ -188,11 +202,14 @@ class DialogBox(StoryLayer):
         return invoke
 
     def show_text(self, name: str, text: str, voice: str | None = None, *,
-                  delay: float = 0., cue_label: str = "") -> None:
+                  delay: float = 0., cue_label: str = "",
+                  marks: tuple[tuple[int, str], ...] = (), muted_until: int = 0) -> None:
         """显示新对话。若已有未保存文本，先保存到历史。"""
         # 保存上一条到历史
         if self._full_text:
             self._history.append({"speaker": self._current_speaker, "text": self._full_text})
+        self.marks, self.cursor, self._muted_until = marks, 0, muted_until
+        self._page_start = 0
         self.voice = voice
         self.delay, self.cue_label = delay, cue_label
         self.ui.set_value("cue_label", cue_label)
@@ -215,12 +232,32 @@ class DialogBox(StoryLayer):
 
     def _start_page(self, page: int) -> None:
         self._page = page
+        if page and self._full_text[self._page_start:self._page_start+1] == "\n":
+            self._page_start += 1
         self._visible_chars = 0
         self._finished = False
         self._fraction = self._auto_time = 0.
         self.ui.set_value("text", "")
         self.ui.set_value("finished", False)
         self.ui.update(0)
+
+    @property
+    def fired(self) -> int:
+        """再次存档时也应保留先前已经处理过的一次性音效。"""
+        return max(self.cursor, self._muted_until)
+
+    def _advance_marks(self, instant: bool) -> None:
+        while self.cursor < len(self.marks):
+            at, name = self.marks[self.cursor]
+            if at > self._page_start+self._visible_chars:
+                break
+            self.cursor += 1
+            if self.on_mark:
+                wait = self.on_mark(name, instant, self.cursor <= self._muted_until)
+                if not instant:
+                    self.delay = max(self.delay, wait)
+                    if wait > 0:
+                        break
 
     def update_visuals(self, dt: float) -> None:
         """选项出现时继续更新工具栏和淡入，暂停正文计时。"""
@@ -249,26 +286,40 @@ class DialogBox(StoryLayer):
             self._fraction += dt * self._chars_per_second
             count = int(self._fraction + 1e-9)
             self._fraction -= count
-            if self._visible_chars + count >= len(text):
-                self.finish()
+            target = min(len(text), self._visible_chars + count)
+            while self.cursor < len(self.marks) and self.marks[self.cursor][0] <= self._page_start+target:
+                self._visible_chars = max(self._visible_chars, self.marks[self.cursor][0]-self._page_start)
+                self._advance_marks(False)
+                if self.delay:
+                    target = self._visible_chars
+                    break
+            if target >= len(text) and not self.delay:
+                self.finish(natural=True)
                 if self._event_bus and self.is_finished():
                     self._event_bus.emit(Event.DIALOGUE_COMPLETE)
             elif count:
-                self._visible_chars += count
-                self.ui.set_value("text", text[:self._visible_chars])
+                self._visible_chars = target
+                self.ui.set_value("text", text[:target])
         self.update_visuals(dt)
 
     def is_finished(self) -> bool:
         return self._finished and self._page == len(self._pages)-1
 
-    def finish(self, *, last_page: bool = False) -> None:
+    def finish(self, *, last_page: bool = False, natural: bool = False) -> None:
         """补完本页，快进和恢复分支时直接定位最后一页。"""
         self.delay = 0.
         if last_page:
             self._page = len(self._pages)-1
+            self._page_start = len(self._full_text)-len(self._pages[-1])
         text = self._pages[self._page]
         self._visible_chars = len(text)
+        self._advance_marks(not natural)
+        if not natural and self.on_settle:
+            self.on_settle()
+        newly_finished = not self._finished or last_page
         self._finished = True
+        if newly_finished and self.is_finished() and self.on_read:
+            self.on_read()
         self.ui.set_value("text", text)
         self.ui.set_value("finished", True)
         self.ui.update(0)
@@ -277,12 +328,19 @@ class DialogBox(StoryLayer):
         if not self._finished:
             self.finish()
         elif self._page+1 < len(self._pages):
+            self._page_start += len(self._pages[self._page])
             self._start_page(self._page+1)
         elif self._event_bus:
             self._event_bus.emit(Event.DIALOGUE_NEXT)
 
     def activate_tool(self, x: float, y: float) -> bool:
         return self.ui.press(x, self._canvas.height-y)
+
+    def record_choice(self, text: str) -> None:
+        if self._full_text:
+            self._history.append({"speaker": self._current_speaker, "text": self._full_text})
+            self._full_text = ""
+        self._history.append({"speaker": "已选择", "text": "▶ " + text, "kind": "choice"})
 
     def get_history(self) -> list[dict[str, str]]:
         return list(self._history)
@@ -297,10 +355,13 @@ class DialogBox(StoryLayer):
         self.auto = active
         self._auto_time = 0
         self.ui.set_value("auto", active)
+        self.ui.set_value("auto_label", self.auto_label)
 
     @property
     def auto_label(self) -> str:
-        return "等待选择" if self.waiting_choice else "自动"
+        if self.waiting_choice:
+            return "等待选择"
+        return "快进中" if self.skipping else "自动中" if self.auto else "自动"
 
     def wait_for_choice(self, waiting: bool) -> None:
         self.waiting_choice = waiting
@@ -336,6 +397,8 @@ class DialogBox(StoryLayer):
 
     def reset(self, history: list[dict[str, str]] | None = None) -> None:
         self.conceal()
+        self.marks = ()
+        self.cursor = 0
         self.auto = self._finished = False
         self.delay = 0.
         self.cue_label = ""
@@ -355,6 +418,7 @@ class ChoiceMenu(StoryLayer):
         super().__init__(batch, ui_group, width, height, event_bus)
         self._font = font_name or "Microsoft YaHei"
         self._size = font_size
+        self._scroll: ScrollView | None = None
         self.on_visibility: Callable[[bool], None] | None = None
         self._choices: list[tuple[str, object]] = []
         self.ui.components.register("ChoiceButton", ChoiceButton)
@@ -371,6 +435,21 @@ class ChoiceMenu(StoryLayer):
                 for i, (text, _) in enumerate(self._choices)]
         root = (self.ui.load(self._layout, choices=rows) if self._layout
                 else self.ui.build(default_choices(), choices=rows))
+        self._scroll = None
+        if isinstance(root, Repeater) and isinstance(root.layout, Vertical):
+            area = root.box.resolve(self._canvas)
+            for child in root.children:
+                if isinstance(child, ChoiceButton):
+                    box = child.box.resolve(area)
+                    child.lines = wrap_lines(child.text, box.width-56, child.font, child.size)
+                    child.box = Box(width=box.width, height=max(box.height, len(child.lines)*ceil(child.size*1.9)+16))
+            height = sum(c.box.resolve(area).height for c in root.children) + root.layout.gap*(len(rows)-1)
+            if height > 300:
+                view = self._scroll = ScrollView(step=68)
+                view.box = Box(area.x-40, 48, area.width+80, 436)
+                root.box = Box(40, 5, area.width, height)
+                view.add(root)
+                root = view
         self.ui.show(root, self._canvas)
         if self.on_visibility:
             self.on_visibility(True)
@@ -384,7 +463,17 @@ class ChoiceMenu(StoryLayer):
         self.ui.update(dt)
 
     def handle_key(self, direction: int) -> None:
-        if direction or self.ui.focus is None:
+        if self._scroll and (direction or self.ui.focus is None):
+            buttons = self._scroll.children[0]
+            if isinstance(buttons, Repeater):
+                items = buttons.children
+                i = items.index(self.ui.focus) if self.ui.focus in items else -1
+                target = items[max(0, min(len(items)-1, i+direction))]
+                b, v = target.bounds, self._scroll.bounds
+                delta = min(0., b.y-v.y-4) or max(0., b.y+b.height-v.y-v.height+4)
+                self._scroll.scroll_to(self._scroll.offset+delta)
+                self.ui.focus_item(target)
+        elif direction or self.ui.focus is None:
             self.ui.step(direction or 1)
         else:
             self.ui.activate()

@@ -328,6 +328,11 @@ class UIRuntime:
         if target:
             target.handle_event(UIEvent("release", target))
 
+    def focus_item(self, item: Component) -> None:
+        self._refresh_scroll()
+        if item in self._targets and item.focusable:
+            self._focus(item)
+
     def clear_focus(self) -> None:
         self._focus(None)
 

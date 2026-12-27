@@ -32,7 +32,10 @@ def resize_text(scale: float) -> None:
         vertex = layout_vertex_source.replace(
             "void main()", "uniform float pixel_scale;\nvoid main()"
         ).replace(marker, "vec4((position + view_translation + v_anchor) / pixel_scale, 1.0)")
-        _program = pyglet.gl.current_context.create_program(
+        context = pyglet.gl.current_context
+        if context is None:
+            raise RuntimeError("字体缩放需要活动的 OpenGL 上下文")
+        _program = context.create_program(
             (vertex, "vertex"), (layout_fragment_source, "fragment"))
     _dpi = dpi
     _program["pixel_scale"] = dpi / 96
@@ -55,3 +58,35 @@ def label(text: str, *, width: int | None = None, **style) -> pyglet.text.Label:
     if width is not None and style.get("multiline"):
         item.set_style("wrap", "char")
     return item
+
+
+def wrap_lines(text: str, width: float, font: str, size: float) -> list[str]:
+    """用当前 DPI 字形前进宽度断行，避开中文行首标点及行末左括号。"""
+    import pyglet
+    from math import ceil
+    face = pyglet.font.load(font, size, dpi=_dpi) if _program is not None else None
+    limit = max(1., width-4)
+    rows = []
+    for paragraph in text.split("\n"):
+        if not paragraph:
+            rows.append("")
+            continue
+        widths = [float(ceil(size*96/72))] * len(paragraph)
+        if face is not None:
+            glyphs, _ = face.get_glyphs(paragraph)
+            if len(glyphs) == len(paragraph):
+                widths = [glyph.advance*96/_dpi for glyph in glyphs]
+        start = 0
+        while start < len(paragraph):
+            end, used = start, 0.
+            while end < len(paragraph) and used+widths[end] <= limit:
+                used += widths[end]
+                end += 1
+            end = max(start+1, end)
+            if end < len(paragraph):
+                while end > start+1 and (paragraph[end] in "，。！？、；：」』）】…—,.!?…" or
+                                         paragraph[end-1] in "「『（【"):
+                    end -= 1
+            rows.append(paragraph[start:end])
+            start = end
+    return rows

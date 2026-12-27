@@ -31,11 +31,12 @@ class SceneCommand(Command):
 
     blocking = False
 
-    def __init__(self, scene_id: str) -> None:
+    def __init__(self, scene_id: str, fade: float = .42) -> None:
+        self.fade = fade
         self.scene_id = scene_id
 
     def execute(self, game: Game) -> Generator[None, None, None]:
-        game.events.emit("scene_start", scene_id=self.scene_id)
+        game.events.emit("scene_start", scene_id=self.scene_id, fade=self.fade)
         yield
 
     def __repr__(self) -> str:
@@ -113,7 +114,9 @@ class DialogueCommand(Command):
     blocking = True
 
     def __init__(self, speaker: str, text: str, voice: str | None = None,
-                 pose: tuple[str, str] | None = None, cue: str = "") -> None:
+                 pose: tuple[str, str] | None = None, cue: str = "",
+                 marks: tuple[tuple[int, str], ...] = ()) -> None:
+        self.marks = marks
         self.cue = cue
         self.speaker = speaker
         self.text = text
@@ -125,7 +128,7 @@ class DialogueCommand(Command):
             char, pose = self.pose
             game.events.emit("pose", char=char, pose=pose)
         game.events.emit(
-            "dialogue", speaker=self.speaker, text=self.text, voice=self.voice, cue=self.cue,
+            "dialogue", speaker=self.speaker, text=self.text, voice=self.voice, cue=self.cue, marks=self.marks,
         )
         game.script_executor._waiting_dialogue = True
         yield  # 第一帧：让 DialogBox 初始化打字机

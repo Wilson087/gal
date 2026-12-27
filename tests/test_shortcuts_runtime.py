@@ -82,9 +82,29 @@ def test_shortcut_dispatch():
             assert not viewer.visible and game.state == GameState.TITLE
             game._on_menu_select(tag="new_game")
             for _ in range(6):
-                game.update(.15)
+                game.update(.01)
             saved = game.script_executor.checkpoint
             assert saved is not None
+            first_id = game.script_executor.dialogue_id
+            panel.preferences.read_only_skip = True
+            game._read_ids.clear()
+            press(key.F7, 0)
+            assert not game.fast_forward
+            ui.dialog.finish()
+            assert first_id in game._read_ids
+            press(key.F7, 0)
+            assert game.fast_forward
+            for _ in range(6):
+                game.update(.06)
+            assert not game.fast_forward and game.script_executor.dialogue_id != first_id
+            assert game.script_executor.dialogue_id not in game._read_ids
+            press(key.F5, 0)
+            press(key.ESCAPE, 0)
+            assert game.script_executor.dialogue_id not in game._read_ids
+            panel.preferences.read_only_skip = False
+            game._start_new_game()
+            for _ in range(6):
+                game.update(.15)
             game.on_click(1095, 55)
             assert not ui.dialog.visible
             press(key.F8, 0)
@@ -228,6 +248,7 @@ def test_shortcut_dispatch():
             press(key.ENTER, 0)
             game.update(.1)
             assert game.script_executor.flags["trusted_mio"]
+            assert "先问澪" in next(entry["text"] for entry in ui.dialog.get_history() if entry.get("kind")=="choice")
             assert game.state == GameState.NOVEL
             game.shutdown()
             window.close()

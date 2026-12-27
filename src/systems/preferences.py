@@ -20,6 +20,7 @@ class Preferences:
         self.path = path
         self.values = DEFAULTS.copy()
         self.confirm = CONFIRMATIONS.copy()
+        self.read_only_skip = False
         self.fullscreen = False
         if path is None:
             return
@@ -27,6 +28,7 @@ class Preferences:
             data = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 return
+            self.read_only_skip = data.get("read_only_skip") is True
             self.fullscreen = data.get("fullscreen") is True
             confirm = data.get("confirm")
             if isinstance(confirm, dict):
@@ -36,7 +38,8 @@ class Preferences:
             for key in self.values:
                 value = data.get(key)
                 lo, hi = RANGES.get(key, (0, 1))
-                if type(value) in (int, float) and lo <= value <= hi and math.isfinite(value):
+                if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                        and lo <= value <= hi and math.isfinite(value)):
                     self.values[key] = float(value)
         except FileNotFoundError:
             pass
@@ -49,7 +52,7 @@ class Preferences:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            data = dict(self.values, fullscreen=self.fullscreen, confirm=self.confirm)
+            data = dict(self.values, read_only_skip=self.read_only_skip, fullscreen=self.fullscreen, confirm=self.confirm)
             tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
             tmp.replace(self.path)
         except OSError:

@@ -139,6 +139,54 @@ def test_choice_identity():
                 assert g.script_executor.checkpoint == save.line_index
                 assert g.script_executor.waiting_choice == (save is not dialogue)
                 assert g.script_executor.flags == save.flags
+            # 先等孩子说完「鸭子」，再执行延后的换脸。
+            assert g._apply_save_data(saves[3])
+            for _ in range(3):
+                g.update(.1)
+            ui.choice.handle_key(1)
+            ui.choice.handle_key(0)
+            for _ in range(800):
+                g.update(.025)
+                if g.script_executor.checkpoint is not None:
+                    if "妈妈，有鸭子" in ui.dialog._full_text:
+                        break
+                    ui.dialog.finish()
+                    ui.dialog.handle_click(0,0)
+            assert g._poses["穹"].pose == "认真" and ui.dialog.cursor == 0
+            g.update(.7)
+            assert ui.dialog.cursor == 1 and g._poses["穹"].pose == "认真"
+            g.update(.4)
+            assert ui.dialog.cursor == 2 and g._poses["穹"].pose == "开心"
+            # 广播分支使用相同的检查点分别走手动、自动及快进。
+            for branch in (0, 1):
+                for mode in ("manual", "auto", "skip"):
+                    assert g._apply_save_data(saves[4])
+                    for _ in range(3):
+                        g.update(.1)
+                    for _ in range(branch+1):
+                        ui.choice.handle_key(1)
+                    ui.choice.handle_key(0)
+                    if mode == "skip":
+                        g.start_skip(held=False)
+                    ui.dialog.set_auto(mode == "auto")
+                    with patch.object(g, "_play_clip", wraps=g._play_clip) as clip:
+                        for _ in range(1800):
+                            g.update(.1)
+                            if ui.dialog._full_text.startswith("十七点零分零四秒"):
+                                break
+                            if mode == "manual" and g.script_executor.checkpoint is not None:
+                                ui.dialog.handle_click(0,0)
+                        assert g._scene_id == "候船亭" and not g._poses
+                        assert g.script_executor.flags["tapped_back" if branch else "headphones_only"]
+                        horns = [c for c in clip.call_args_list if c.args == ("se", "horn")]
+                        assert len(horns) == (0 if mode == "skip" else 1)
+                        if mode != "skip":
+                            g._story_action("quick_save", 0)
+                            assert g._apply_save_data(g.quick_saves.load(0))
+                            for _ in range(4):
+                                g.update(.1)
+                            assert len([c for c in clip.call_args_list if c.args == ("se", "horn")]) == 1
+                    g.fast_forward = False
             for direction, route in enumerate(("sora", "mio")):
                 assert g._apply_save_data(saves[5])
                 for _ in range(3):
@@ -180,6 +228,17 @@ def test_choice_identity():
                         g.handle_escape()
                         g.update(.1)
                         assert g.audio._stage.playing
+                    if "再不进来" in ui.dialog._full_text:
+                        g.update(.4)
+                        assert ui.dialog.cursor == 1
+                        assert g._poses["澪"].pose == "落寞"
+                        g._story_action("quick_save", 0)
+                        count = sound.call_count
+                        assert g._apply_save_data(g.quick_saves.load(0))
+                        assert g._poses["澪"].pose == "录音"
+                        for _ in range(5):
+                            g.update(.1)
+                        assert sound.call_count == count and g._poses["澪"].pose == "落寞"
                     if cue == "sync":
                         g._story_action("quick_save", 0)
                         count = sound.call_count
@@ -194,7 +253,7 @@ def test_choice_identity():
                     ui.dialog.handle_click(0, 0)
                 assert {"door_out","steps","inside","outside","latch","sync","open"} <= set(heard)
                 assert [call.args[0] for call in sound.call_args_list] == [
-                    "door_out","door_latch","door_steps","door_sync","door_latch"]
+                    "door_out","door_latch","door_steps","door_latch","door_sync","door_latch"]
             import json, hashlib
             path = Path(root, "slot_001.json")
             raw = json.loads(path.read_text(encoding="utf8"))["data"]

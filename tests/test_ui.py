@@ -259,6 +259,47 @@ class TestDialogBox(_UIBase):
         box.update(5)
         bus.emit.assert_called_with(Event.DIALOGUE_NEXT)
 
+    def test_read_only_mode_roundtrip_and_reset(self):
+        from systems.preferences import Preferences
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as directory:
+            path = Path(directory)/"preferences.json"
+            panel = SettingsPanel(self._mock_batch, self._mock_group, 1280, 720)
+            panel.apply_preferences(Preferences(path))
+            panel.show()
+            panel.select_page(1)
+            switch = panel.ui.by_id["read_only_skip"]
+            b = switch.bounds
+            panel.handle_click(b.x+10, 720-b.y-b.height+15)
+            panel.hide()
+            self.assertTrue(Preferences(path).read_only_skip)
+            panel.reset_defaults()
+            self.assertFalse(Preferences(path).read_only_skip)
+
+    def test_page_marks_skip_and_automatic_wait(self):
+        box = DialogBox(self._mock_batch, self._mock_group, 1280, 720, chars_per_second=10)
+        log = []
+        box.on_mark = lambda *args: log.append(args) or .5
+        read = []
+        box.on_read = lambda: read.append(True)
+        box.show_text("", "字"*82+"第二页", marks=((2,"a"),(70,"b"),(84,"c")))
+        box.update(.2)
+        self.assertEqual(log, [("a",False,False)])
+        box.finish()
+        self.assertEqual(log[-1], ("b",True,False))
+        self.assertFalse(read)
+        box.handle_click(0,0)
+        box.toggle_auto()
+        box.update(.3)
+        self.assertEqual(box._visible_chars, 2)
+        self.assertEqual(log[-1], ("c",False,False))
+        box.update(.2)
+        self.assertEqual(box._auto_time, 0)
+        box.update(1)
+        self.assertEqual(read, [True])
+        self.assertEqual(len(log), 3)
+
     def test_dialog_indicator_blink(self) -> None:
         box = DialogBox(self._mock_batch, self._mock_group, 1280, 720, event_bus=self._mock_event_bus)
         box.show_text("", "test")
@@ -285,6 +326,19 @@ class TestChoiceMenu(_UIBase):
         menu.hide()
         self.assertFalse(menu.visible)
         self.assertEqual(len(menu.ui.nodes), 0)
+
+    def test_choice_wrap_scroll_and_focus(self):
+        menu = ChoiceMenu(self._mock_batch, self._mock_group, 1280, 720)
+        long = "如果我不把声音传回学校，而是留在候船亭里，等最后一班船出发以后再把这段录音交给她。"
+        menu.show([(long, 1), ("把耳机交给她。", 2)]*7)
+        for i in range(14):
+            menu.handle_key(1)
+            button = menu.ui.focus
+            self.assertIs(button, button.parent.children[i])
+            self.assertEqual(button.size, 20)
+            self.assertGreaterEqual(button.bounds.y, 48)
+            self.assertLessEqual(button.bounds.y + button.bounds.height, 484)
+            self.assertEqual(len(button.lines), 1 if i%2 else 2)
 
     def test_choice_keyboard_nav(self) -> None:
         menu = ChoiceMenu(self._mock_batch, self._mock_group, 1280, 720, event_bus=self._mock_event_bus)
