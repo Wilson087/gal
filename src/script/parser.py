@@ -11,11 +11,9 @@ import unicodedata
 from enum import Enum
 from collections import deque
 from contextlib import suppress
-from functools import partial
-from operator import contains
 from pathlib import Path
-from collections.abc import Callable, Generator, Iterable, Iterator
-from typing import Any, NamedTuple, NoReturn, Optional, Self, Sequence, TextIO, overload, Protocol
+from collections.abc import Generator, Iterable, Iterator
+from typing import Any, NamedTuple, Optional, Self, Sequence, TextIO, overload, Protocol
 
 from systems.files import ResourceFiles
 from .commands import (
@@ -74,6 +72,9 @@ def parse(filepath: str, *, debug: bool = True,
         raise
 
 class PrimaryTokenType(Enum):
+    LBRACKET = r"\["
+    RBRACKET = r"\]"
+    ESCAPE = r"\\(?:N\{[^}\n]*\}|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{1,3}|.)"
     LBRACE = r"\{"
     RBRACE = r"\}"
 
@@ -103,7 +104,13 @@ class TokenType(Enum):
     COLON = "COLON"
 
     LITERAL = "LITERAL"
-    LITERAL_STR = "LITERAL_STR"
+    STR = "STR"
+    STR_END = "STR_END"
+    TAG = "TAG"
+    TAG_END = "TAG_END"
+    MARK = "MARK"
+    MARK_END = "MARK_END"
+    ERROR = "ERROR"
 
     NEWLINE = "NEWLINE"
 
@@ -117,12 +124,14 @@ class Location(NamedTuple):
 class PrimaryToken(NamedTuple):
     type: PrimaryTokenType
     value: re.Match[str]
+    row: int = 1
 
 class Token(NamedTuple):
     type: TokenType
     value: str
 
     location: Location
+    marks: tuple[tuple[int, str], ...] = ()
 
 # 警告：这里用了3.12的语法，如果要向下兼容时需要修改
 
@@ -147,7 +156,7 @@ class PeekableIterator[T]:
     @overload
     def peek[DT](self, default: DT) -> T | DT:...
 
-    def peek[DT](self, default: DT = __MISSING) -> T | DT:
+    def peek(self, default: object = __MISSING) -> object:
         if hasattr(self, "current_value"):
             return self.current_value
         elif default is not self.__MISSING:
@@ -185,367 +194,223 @@ class PrimaryLexer(PeekableIterator[PrimaryToken]):
         super().__init__(self.tokenize())
 
     def tokenize(self) -> Generator[PrimaryToken]:
-        while True:
-            s = self.source.read(1024)
-            if not s:
-                break
-            for match in self.pattern.finditer(s):
+        # 按物理行取词，避免分块边界截断转义和列号。
+        for row, line in enumerate(self.source, 1):
+            for match in self.pattern.finditer(line):
                 assert match.lastgroup
-                yield PrimaryToken(PrimaryTokenType[match.lastgroup], match)
+                yield PrimaryToken(PrimaryTokenType[match.lastgroup], match, row)
+
 
 class ScriptSyntaxError(ValueError):
     pass
 
+
 class Lexer(PeekableIterator[Token]):
+    """普通参数、引号正文和句中标记各自保留需要的分隔符。"""
+
+    _escapes = {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f",
+                "v": "\v", "a": "\a"}
+
     def __init__(self, source: TextIO) -> None:
-        self.source = source
-
-        self._lexer = PrimaryLexer(self.source)
-        self._line = 1
-        self._line_start = 0
-
-        self._row = 1
-        self._col = 0
-        self._erow = 1
-        self._ecol = 0
-
+        self.filename = str(getattr(source, "name", "<memory>"))
+        self._lexer = PrimaryLexer(source)
         super().__init__(self.tokenize())
 
-    def _start(self):
-        self._row = self._line
-        self._col = self._token.value.start() - self._line_start
+    def _escape(self, raw: str, row: int, col: int) -> str:
+        value = raw[1:]
+        if value in self._escapes:
+            return self._escapes[value]
+        if value in "\\'\"[]{}":
+            return value
+        if value[0] in "01234567":
+            return chr(int(value, 8))
+        if value.startswith("N{"):
+            return unicodedata.lookup(value[2:-1])
+        if value[0] in "xuU":
+            code = int(value[1:], 16)
+            if 0xD800 <= code <= 0xDFFF:
+                raise ValueError("无效 Unicode 码点")
+            return chr(code)
+        logger.warning("%s:%d:%d: 未知转义 %s，已保留原文", self.filename, row, col+1, raw)
+        return raw
 
-    def _end(self):
-        self._erow = self._line
-        self._ecol = self._token.value.end() - self._line_start
-
-    def _update(self):
-        self._start()
-        self._end()
-        with suppress(StopIteration):
-            self._lexer.next()
-
-    @property
-    def _location(self) -> Location:
-        return Location(self._row, self._col, self._erow, self._ecol)
-    
-    @property
-    def _start_location(self) -> Location:
-        return Location(self._row, self._col, self._row, self._col)
-    
-    @property
-    def _end_location(self) -> Location:
-        return Location(self._erow, self._ecol, self._erow, self._ecol)
-
-    def _new_line(self):
-        self._line += 1
-        self._line_start = self._token.value.end()
-
-    _escape_map = {
-        "n": "\n",
-        "r": "\r",
-        "t": "\t",
-        "b": "\b",
-        "f": "\f",
-        "v": "\v",
-        "a": "\a",
-    }
-    _octal_pattern = re.compile("[0-7]")
-
-    def _octal_escape(self) -> str:
-        v = self._token.value.group()
-
-        while True:
-
-            if len(v) >= 3:
-                break
-
-            t = self._lexer.peek(None)
-            if t is None or t.type != PrimaryTokenType.LITERAL:
-                break
-
-            self._token = self._lexer.next()
-            v += t.value.group()
-
-        chars = deque()
-        i = 0
-
-        for i, c in enumerate(v):
-            if i > 2:
-                break
-            elif self._octal_pattern.match(c):
-                chars.append(c)
-            else:
-                break
-
-        return f"{int("".join(chars), 8):c}{v[i:]}"
-
-    def _hex_escape(self) -> str:
-        v = self._token.value.group()
-
-        while True:
-
-            if len(v) >= 3:
-                break
-
-            t = self._lexer.peek(None)
-            if t is None or t.type != PrimaryTokenType.LITERAL:
-                raise ScriptSyntaxError("Invalid hex escape sequence")
-
-            self._token = self._lexer.next()
-            v += t.value.group()
-
-        return f"{int(v[1:3], 16):c}{v[3:]}"
-
-    _name_pattern = re.compile
-
-    def _named_escape(self) -> str:
-        v = self._token.value.group()
-        if len(v) != 1:
-            raise ScriptSyntaxError("Invalid named escape sequence")
-        
-        self._token = t = self._lexer.next()
-        if t.type != PrimaryTokenType.LBRACE:
-            raise ScriptSyntaxError("Invalid named escape sequence")
-        
-        name = deque()
-        for t in self._lexer:
-            if t.type == PrimaryTokenType.RBRACE:
-                break
-            elif t.type in (PrimaryTokenType.LITERAL, PrimaryTokenType.SKIP):
-                name.append(t.value.group())
-            else:
-                raise ScriptSyntaxError("Invalid named escape sequence")
-        else:
-            raise ScriptSyntaxError("Unexpected end of input")
-        
-        try:
-            return unicodedata.lookup("".join(name))
-        except KeyError:
-            raise ScriptSyntaxError(f"Unknown unicode name: {''.join(name)}")
-
-    def _unicode_escape(self) -> str:
-        v = self._token.value.group()
-        match v[:1]:
-            case "u":
-                l = 4
-            case "U":
-                l = 8
-            case _:
-                assert False, "unreachable"
-
-        l += 1
-
-        while True:
-
-            if len(v) >= l:
-                break
-
-            t = self._lexer.peek(None)
-            if t is None or t.type != PrimaryTokenType.LITERAL:
-                raise ScriptSyntaxError("Invalid hex escape sequence")
-
-            self._token = self._lexer.next()
-            v += t.value.group()
-
-        return f"{int(v[1:l], 16):c}{v[l:]}"
-
-    def _escape(self) -> str:
-        try:
-            self._token = t = self._lexer.next()
-            match t.type:
-                case PrimaryTokenType.LITERAL:
-                    v = t.value.group()[:1]
-
-                    if v in self._escape_map:
-                        return self._escape_map[v]
-                    elif self._octal_pattern.match(v):
-                        return self._octal_escape()
-                    elif v == "x":
-                        return self._hex_escape()
-                    elif v == "N":
-                        return self._named_escape()
-                    elif v in ("U", "u"):
-                        return self._unicode_escape()
-                    else:
-                        return f"\\{v}"
-                case PrimaryTokenType.BACKSLASH:
-                    return "\\"
-                case PrimaryTokenType.SQUOTE:
-                    return "'"
-                case PrimaryTokenType.DQUOTE:
-                    return '"'
-                case PrimaryTokenType.NEWLINE:
-                    self._new_line()
-                    return ""
-                case _:
-                    raise ScriptSyntaxError(f"Unexpected token: {t.value.group()}")
-        except StopIteration:
-            raise ScriptSyntaxError("Unexpected end of input")
-
-    def _literal(self) -> Token:
-        literal = deque()
-        self._start()
-
-        for t in self._lexer:
-            if t.value.start() < self._line_start:
-                self._line_start = self._line_start - self._token.value.end()
-
-            self._token = t
-
-            if t.type == PrimaryTokenType.BACKSLASH:
-                literal.append(self._escape())
-            else:
-                literal.append(t.value.group())
-
-            _t = self._lexer.peek(None)
-            if _t is None or _t.type not in (PrimaryTokenType.LITERAL, PrimaryTokenType.OTHER, PrimaryTokenType.BACKSLASH):
-                break
-
-        self._end()
-        return Token(TokenType.LITERAL, "".join(literal), self._location)
-
-    def _literal_str(self) -> Token:
-        self._token= t = self._lexer.next()
-        quote = t.type
-        literal = deque()
-        self._start()
-
-        for t in self._lexer:
-
-            if t.value.start() < self._line_start:
-                self._line_start = self._line_start - self._token.value.end()
-            
-            self._token = t
-            if t.type == PrimaryTokenType.BACKSLASH:
-                literal.append(self._escape())
-            elif t.type == quote:
-                break
-            else:
-                if t.type == PrimaryTokenType.NEWLINE:
-                    self._new_line()
-                literal.append(t.value.group())
-        else:
-            raise ScriptSyntaxError("Unexpected end of input")
-        
-        self._end()
-        return Token(TokenType.LITERAL_STR, "".join(literal), self._location)
-
-    def _comment(self) -> None:
+    def _pair(self, kind: PrimaryTokenType) -> bool:
+        following = self._lexer.peek(None)
+        if following is None or following.type != kind:
+            return False
         self._lexer.next()
-
-        _t = None
-
-        for t in self._lexer:
-            if t.type == PrimaryTokenType.NEWLINE:
-                self._token = t
-                self._new_line()
-            
-            _t = self._lexer.peek(None)
-            if _t is None:
-                return
-            elif _t.type not in (PrimaryTokenType.SKIP, PrimaryTokenType.NEWLINE):
-                break
-
-        if _t is None:
-            return
-        
-        match _t.type:
-            case PrimaryTokenType.LITERAL | PrimaryTokenType.OTHER | PrimaryTokenType.BACKSLASH:
-                self._literal()
-            case PrimaryTokenType.SQUOTE | PrimaryTokenType.DQUOTE:
-                self._literal_str()
+        return True
 
     def tokenize(self) -> Generator[Token]:
-        while (t := self._lexer.peek(None)) is not None:
-            
-            if t.value.start() < self._line_start:
-                self._line_start = self._line_start - self._token.value.end()
+        P, T = PrimaryTokenType, TokenType
+        quote = None
+        mark = comment = False
+        parts: list[str] = []
+        start = end = (1, 0)
+        pending = T.LITERAL
 
-            self._token = t
+        def flush() -> Token:
+            token = Token(pending, "".join(parts), Location(*start, *end))
+            parts.clear()
+            return token
 
-            match t.type:
-                case PrimaryTokenType.AT:
+        for piece in self._lexer:
+            kind = piece.type
+            raw = piece.value.group()
+            row, col = piece.row, piece.value.start()
+            if comment and kind != P.NEWLINE:
+                continue
+            comment = False
+            boundary = None
+            if kind == P.BACKSLASH:
+                following = self._lexer.peek(None)
+                if following and following.type == P.NEWLINE:
                     self._lexer.next()
-                    t = self._literal()
-                    yield Token(TokenType.COMMAND, t.value, t.location)
+                    continue
+                boundary, raw = T.ERROR, "未完成的转义"
+            elif kind == P.ESCAPE:
+                try:
+                    raw = self._escape(raw, row, col)
+                except (ValueError, KeyError, OverflowError):
+                    boundary, raw = T.ERROR, f"无效转义 {raw}"
+            elif quote:
+                if kind == quote:
+                    boundary = T.STR_END
+                    quote, mark = None, False
+                elif not mark and kind == P.LBRACE and self._pair(kind):
+                    boundary, raw, mark = T.MARK, "{{", True
+                elif mark and kind == P.RBRACE and self._pair(kind):
+                    boundary, raw, mark = T.MARK_END, "}}", False
+            elif kind in (P.SQUOTE, P.DQUOTE):
+                quote, boundary = kind, T.STR
+            elif kind == P.AT:
+                if parts:
+                    yield flush()
+                parts.append("")
+                pending, start, end = T.COMMAND, (row, col), (row, col+1)
+                continue
+            elif kind in (P.SKIP, P.HASH):
+                if parts:
+                    yield flush()
+                comment = kind == P.HASH
+                continue
+            elif kind == P.LBRACKET:
+                boundary = T.TAG
+            elif kind == P.RBRACKET:
+                boundary = T.TAG_END
+            elif kind == P.COLON:
+                boundary = T.COLON
+            elif kind == P.NEWLINE:
+                boundary = T.NEWLINE
 
-                case PrimaryTokenType.COLON:
-                    self._update()
-                    yield Token(TokenType.COLON, t.value.group(), self._location)
+            last = piece.value.end() + int(boundary in (T.MARK, T.MARK_END))
+            if boundary is not None:
+                if parts:
+                    yield flush()
+                yield Token(boundary, raw, Location(row, col, row, last))
+            else:
+                if not parts:
+                    start = row, col
+                    pending = T.LITERAL
+                parts.append(raw)
+                end = row, last
+        if parts:
+            yield flush()
 
-                case PrimaryTokenType.LITERAL | PrimaryTokenType.OTHER | PrimaryTokenType.BACKSLASH:
-                    yield self._literal()
-
-                case PrimaryTokenType.SQUOTE | PrimaryTokenType.DQUOTE:
-                    yield self._literal_str()
-
-                case PrimaryTokenType.HASH:
-                    self._comment()
-
-                case PrimaryTokenType.NEWLINE:
-                    self._update()
-                    self._new_line()
-                    yield Token(TokenType.NEWLINE, t.value.group(), self._location)
-
-                case PrimaryTokenType.SKIP:
-                    self._lexer.next()
-
-                case _:
-                    raise ScriptSyntaxError(f"Unexpected token: {t.value.group()}")
 
 class Parser:
     def __init__(self, source: TextIO) -> None:
         self.source = source
-
         self._lexer = Lexer(source)
+        self.filename = self._lexer.filename
+        self.debug_builder = script_debug.Builder(self.filename)
 
-        self.debug_builder = script_debug.Builder(str(source.name))
+    def _error(self, message: str, opening: Token | None = None) -> ScriptSyntaxError:
+        token = opening or self._lexer.peek(None)
+        if token is None:
+            return ScriptSyntaxError(f"{self.filename}: 文件末尾：{message}")
+        pos = token.location
+        if token.type == TokenType.ERROR:
+            message = token.value
+        return ScriptSyntaxError(f"{self.filename}:{pos.srow}:{pos.scol+1}: {message}")
 
-    def _get_token(self, condition: Callable[[Token], Any], fail: Callable[[], Any]) -> Token:
-        t = self._lexer.peek()
-        if not condition(t):
-            fail()
+    def _expect(self, kind: TokenType, message: str, opening: Token | None = None) -> Token:
+        token = self._lexer.peek(None)
+        if not token or token.type != kind:
+            raise self._error(message, opening)
         return self._lexer.next()
 
     @staticmethod
-    def _check_t(*ts: TokenType) -> Callable[[Token], bool]:
-        return lambda t: t.type in ts
-    
-    _is_literal = staticmethod(_check_t(TokenType.LITERAL, TokenType.LITERAL_STR))
+    def _is_literal(t: Token | None) -> bool:
+        return t is not None and t.type in (TokenType.LITERAL, TokenType.STR)
 
-    @staticmethod
-    def _err(err: str) -> Callable[[], NoReturn]:
-        def _callback() -> NoReturn:
-            raise ScriptSyntaxError(err)
-        return _callback
+    def _argument(self, message: str, *, dialogue: bool = False) -> Token:
+        first = self._lexer.peek(None)
+        if first is None or not self._is_literal(first):
+            raise self._error(message)
+        self._lexer.next()
+        if first.type == TokenType.LITERAL:
+            return first
+        parts: list[str] = []
+        marks: list[tuple[int, str]] = []
+        offset = 0
+        while (t := self._lexer.peek(None)) is not None:
+            if t.type == TokenType.STR_END:
+                self._lexer.next()
+                span = Location(first.location.srow, first.location.scol, t.location.erow, t.location.ecol)
+                return Token(TokenType.STR, "".join(parts), span, tuple(marks))
+            if t.type == TokenType.MARK:
+                self._lexer.next()
+                name = self._expect(TokenType.LITERAL, "缺少演出标记名", t)
+                if not re.fullmatch(r"[\w-]+", name.value):
+                    raise self._error("无效演出标记名", name)
+                self._expect(TokenType.MARK_END, "演出标记缺少 }}", t)
+                if dialogue:
+                    marks.append((offset, name.value))
+                else:
+                    parts.append("{{"+name.value+"}}")
+            else:
+                text = self._expect(TokenType.LITERAL, "字符串内容无效")
+                parts.append(text.value)
+                offset += len(text.value)
+        raise self._error("字符串未闭合", first)
+
+    def _tag(self) -> tuple[str, str]:
+        start = self._expect(TokenType.TAG, "缺少 [")
+        name = self._expect(TokenType.LITERAL, "缺少标签名")
+        self._expect(TokenType.COLON, "标签缺少冒号")
+        value = self._argument("缺少标签值")
+        self._expect(TokenType.TAG_END, "标签未闭合，缺少 ]", start)
+        if not value.value:
+            raise self._error("标签值不能为空", start)
+        return name.value, value.value
+
+    def _optional_tag(self, name: str) -> str | None:
+        t = self._lexer.peek(None)
+        if not t or t.type != TokenType.TAG:
+            return None
+        tag, value = self._tag()
+        if tag != name:
+            raise self._error(f"此处需要 {name} 标签", t)
+        return value
 
     def _scene(self) -> SceneCommand:
         c_t = self._lexer.next()
-        t = self._get_token(
-            self._is_literal,
-            fail=self._err("缺少场景id")
-        )
+        t = self._argument("缺少场景id")
         self.debug_builder.append_command(
             script_debug.Command(t.value, c_l=c_t.location, p_l=t.location)
         )
         fade = .42
-        suffix = self._lexer.peek(None)
-        if suffix and suffix.type == TokenType.LITERAL and suffix.value == "[fade":
-            self._lexer.next()
-            self._get_token(self._check_t(TokenType.COLON), self._err("转场标签缺少冒号"))
-            raw = self._get_token(self._is_literal, self._err("缺少转场时长")).value
-            if not re.fullmatch(r"[0-9]+(?:[.][0-9]+)?\]", raw) or float(raw[:-1]) > 30:
-                raise ScriptSyntaxError("转场时长应为 0 至 30 秒")
-            fade = float(raw[:-1])
+        raw = self._optional_tag("fade")
+        if raw is not None:
+            if not re.fullmatch(r"[0-9]+(?:[.][0-9]+)?", raw) or float(raw) > 30:
+                raise self._error("转场时长应为 0 至 30 秒", t)
+            fade = float(raw)
         return SceneCommand(scene_id=t.value, fade=fade)
     
     def _bgm(self) -> BGMCommand:
         c_t = self._lexer.next()
-        t = self._get_token(
-            self._is_literal,
-            self._err("缺少背景音乐id")
-        )
+        t = self._argument("缺少背景音乐id")
         self.debug_builder.append_command(
             script_debug.Command(t.value, c_l=c_t.location, p_l=t.location)
         )
@@ -556,18 +421,12 @@ class Parser:
     def _show(self) -> ShowCommand:
         c_t = self._lexer.next()
 
-        char = self._get_token(
-            self._is_literal,
-            self._err("缺少角色id")
-        )
+        char = self._argument("缺少角色id")
 
-        pose = self._get_token(
-            self._is_literal,
-            self._err("缺少角色姿态")
-        )
+        pose = self._argument("缺少角色姿态")
 
-        t = self._lexer.peek()
-        if not self._is_literal(t) or t.value != "at":
+        t = self._lexer.peek(None)
+        if not t or t.type != TokenType.LITERAL or t.value != "at":
             self.debug_builder.append_command(
                 script_debug.Command((char.value, pose.value), c_l=c_t.location, p_l=(
                     char.location.srow, 
@@ -579,16 +438,17 @@ class Parser:
             return ShowCommand(char=char.value, pose=pose.value, position="")
         self._lexer.next()
         
-        position = deque()
+        position: list[str] = []
         erow = pose.location.erow
         ecol = pose.location.ecol
         while True:
-            t = self._lexer.peek()
+            t = self._lexer.peek(None)
             if not self._is_literal(t):
                 break
-            erow = t.location.erow
-            ecol = t.location.ecol
-            position.append(self._lexer.next().value)
+            part = self._argument("缺少站位")
+            erow = part.location.erow
+            ecol = part.location.ecol
+            position.append(part.value)
 
         self.debug_builder.append_command(
             script_debug.Command((char.value, pose.value, " ".join(position)), c_l=c_t.location, p_l=(
@@ -603,10 +463,7 @@ class Parser:
 
     def _hide(self) -> HideCommand:
         c_t = self._lexer.next()
-        t = self._get_token(
-            self._is_literal,
-            self._err("缺少角色id")
-        )
+        t = self._argument("缺少角色id")
         self.debug_builder.append_command(
             script_debug.Command(t.value, c_l=c_t.location, p_l=t.location)
         )
@@ -617,44 +474,40 @@ class Parser:
     def _choice_line(self) -> Optional[Token | tuple[str, str, str, tuple[Location, Location, Location]]]:
         t = self._lexer.peek(None)
         if t is None or not self._is_literal(t):
-            return
-        text = self._lexer.next().value
-        text_token = t
-
-        t = self._lexer.peek()
-        if t.type != TokenType.COLON:
+            return None
+        text_token = self._argument("缺少选项", dialogue=True)
+        t = self._lexer.peek(None)
+        if not t or t.type != TokenType.COLON:
             return text_token
         self._lexer.next()
 
-        action = self._get_token(
-            self._is_literal,
-            self._err("缺少动作")
-        )
+        action = self._argument("缺少动作")
 
-        label = self._get_token(
-            self._is_literal,
-            self._err("缺少动作参数")
-        )
+        label = self._argument("缺少动作参数")
 
-        t = self._lexer.peek()
-        if t.type == TokenType.NEWLINE:
+        t = self._lexer.peek(None)
+        if t and t.type == TokenType.NEWLINE:
             self._lexer.next()
 
+        # 选项标题是普通文字，只有对白内的标记才产生动作。
+        text = text_token.value
+        for at, name in reversed(text_token.marks):
+            text = text[:at] + "{{" + name + "}}" + text[at:]
         return text, action.value, label.value, (text_token.location, action.location, label.location)
 
-    def _choice(self) -> tuple[ChoiceCommand, Optional[Token]]:
+    def _choice(self) -> tuple[ChoiceCommand | None, Token | None]:
         c_t = self._lexer.next()
 
-        t = self._lexer.peek()
+        t = self._lexer.peek(None)
         choice_id = ""
-        if t.type == TokenType.LITERAL:
+        if t and t.type == TokenType.LITERAL:
             choice_id = self._lexer.next().value
-            t = self._lexer.peek()
-        if t.type == TokenType.NEWLINE:
+            t = self._lexer.peek(None)
+        if t and t.type == TokenType.NEWLINE:
             self._lexer.next()
 
-        choices = deque()
-        choice_locations = deque()
+        choices: list[tuple[str, str, str]] = []
+        choice_locations: deque[tuple[Location, Location, Location]] = deque()
         t = None
 
         while True:
@@ -669,6 +522,9 @@ class Parser:
             elif c is None:
                 break
 
+        if not choices:
+            logger.error("%s", self._error("选项块为空", c_t))
+            return None, t
         self.debug_builder.append_command(
             script_debug.Choice(tuple(choices), c_l=c_t.location, p_ls=choice_locations)
         )
@@ -677,10 +533,7 @@ class Parser:
 
     def _label(self) -> LabelCommand:
         c_t = self._lexer.next()
-        t = self._get_token(
-            self._is_literal,
-            self._err("缺少标签")
-        )
+        t = self._argument("缺少标签")
         self.debug_builder.append_command(
             script_debug.Label(t.value, c_l=c_t.location, p_l=t.location)
         )
@@ -690,10 +543,7 @@ class Parser:
     
     def _jump(self) -> JumpCommand:
         c_t = self._lexer.next()
-        t = self._get_token(
-            self._is_literal,
-            self._err("缺少标签")
-        )
+        t = self._argument("缺少标签")
         self.debug_builder.append_command(
             script_debug.Jump(t.value, c_l=c_t.location, p_l=t.location)
         )
@@ -704,24 +554,13 @@ class Parser:
     def _flag(self) -> FlagCommand:
         c_t = self._lexer.next()
 
-        name = self._get_token(
-            self._is_literal,
-            self._err("缺少名称")
-        )
-        n_l = name.location
-        name = name.value
-
-        value = self._get_token(
-            self._is_literal,
-            self._err("缺少值")
-        )
-        v_l = value.location
-        value = value.value
-
-        if value.lower() not in ("true", "1", "yes", "false", "0", "no"):
-            raise ScriptSyntaxError("无法识别的值")
-        
-        value = value.lower() in ("true", "1", "yes")
+        name_token = self._argument("缺少名称")
+        value_token = self._argument("缺少值")
+        name, n_l = name_token.value, name_token.location
+        raw, v_l = value_token.value.lower(), value_token.location
+        if raw not in ("true", "1", "yes", "false", "0", "no"):
+            raise self._error("无法识别的值", value_token)
+        value = raw in ("true", "1", "yes")
 
         self.debug_builder.append_command(
             script_debug.Command((name, value), c_l=c_t.location, p_l=(
@@ -736,10 +575,7 @@ class Parser:
     
     def _if(self) -> IfCommand:
         c_t = self._lexer.next()
-        t = self._get_token(
-            self._is_literal,
-            self._err("缺少名称")
-        )
+        t = self._argument("缺少名称")
         self.debug_builder.append_command(
             script_debug.If(t.value, c_l=c_t.location, p_l=t.location)
         )
@@ -747,52 +583,36 @@ class Parser:
             name=t.value
         )
     
-    def _dialogue(self, token: Token):
+    def _dialogue(self, token: Token) -> DialogueCommand:
         speaker = ""
-        text = token.value
-        
+        body = token
+        if self._is_literal(self._lexer.peek(None)):
+            if token.marks:
+                raise self._error("说话人不能包含演出标记", token)
+            speaker = token.value
+            body = self._argument("缺少对白", dialogue=True)
         cue = ""
-        tags = ("[voice", "[pose", "[cue")
-        t = self._lexer.peek(None)
-        if t is not None and self._is_literal(t) and not (
-            t.type == TokenType.LITERAL and t.value in tags
-        ):
-            speaker = text
-            text = self._lexer.next().value
-
-        marks = []
-        parts = re.split(r"\{\{([\w-]+)\}\}", text)
-        offset = 0
-        for i in range(1, len(parts), 2):
-            offset += len(parts[i-1])
-            marks.append((offset, parts[i]))
-        text = "".join(parts[::2])
         voice = None
         pose = None
         # 差分附着在对白上，不增加命令序号，旁白也可指定画面中的角色。
-        while (tag := self._lexer.peek(None)) is not None:
-            if tag.type != TokenType.LITERAL or tag.value not in tags:
-                break
-            self._lexer.next()
-            self._get_token(self._check_t(TokenType.COLON), self._err("对白标签缺少冒号"))
-            value = self._get_token(self._is_literal, self._err("缺少对白标签内容")).value
-            if not value.endswith("]") or len(value) < 2:
-                raise ScriptSyntaxError("对白标签应为 [voice:文件名]、[cue:演出名] 或 [pose:角色/表情]")
-            if tag.value == "[voice":
-                voice = value[:-1]
-            elif tag.value == "[cue":
-                cue = value[:-1]
-            else:
-                char, _, expression = value[:-1].partition("/")
+        while (tag := self._lexer.peek(None)) and tag.type == TokenType.TAG:
+            name, value = self._tag()
+            if name == "voice":
+                voice = value
+            elif name == "cue":
+                cue = value
+            elif name == "pose":
+                char, _, expression = value.partition("/")
                 if not char or not expression or "/" in expression:
-                    raise ScriptSyntaxError("立绘标签应为 [pose:角色/表情]")
+                    raise self._error("立绘标签应为 [pose:角色/表情]", tag)
                 pose = (char, expression)
-
+            else:
+                raise self._error(f"未知对白标签 {name}", tag)
         self.debug_builder.append_command(
-            script_debug.Command((speaker, text), c_l=token.location, p_l=t.location if t is not None else token.location)
+            script_debug.Command((speaker, body.value), c_l=token.location, p_l=body.location)
         )
-
-        return DialogueCommand(speaker=speaker, text=text, voice=voice, pose=pose, cue=cue, marks=tuple(marks))
+        return DialogueCommand(speaker=speaker, text=body.value, voice=voice, pose=pose,
+                               cue=cue, marks=body.marks)
 
     def parse(self) -> Generator[Command]:
         while (t := self._lexer.peek(None)) is not None:
@@ -804,19 +624,11 @@ class Parser:
                                 yield self._scene()
                             case "se":
                                 command = self._lexer.next()
-                                clip = self._get_token(self._is_literal, self._err("缺少音效文件名"))
+                                clip = self._argument("缺少音效文件名")
                                 self.debug_builder.append_command(
                                     script_debug.Command(clip.value, c_l=command.location, p_l=clip.location)
                                 )
-                                take = ""
-                                suffix = self._lexer.peek(None)
-                                if suffix and suffix.type == TokenType.LITERAL and suffix.value == "[take":
-                                    self._lexer.next()
-                                    self._get_token(self._check_t(TokenType.COLON), self._err("音效标签缺少冒号"))
-                                    value = self._get_token(self._is_literal, self._err("缺少音效变体")).value
-                                    if not value.endswith("]") or len(value) < 2:
-                                        raise ScriptSyntaxError("音效标签应为 [take:文件名]")
-                                    take = value[:-1]
+                                take = self._optional_tag("take") or ""
                                 yield SoundCommand(clip.value, take)
                             case "bgm":
                                 yield self._bgm()
@@ -826,7 +638,8 @@ class Parser:
                                 yield self._hide()
                             case "choice":
                                 c, t = self._choice()
-                                yield c
+                                if c is not None:
+                                    yield c
                                 if t:
                                     yield self._dialogue(t)
                             case "label":
@@ -843,19 +656,20 @@ class Parser:
                                 self._lexer.next()
                                 yield EndCommand()
                             case _:
-                                logger.error("第 %d 行未知指令 @%s", t.location.srow, t.value)
+                                logger.error("%s", self._error(f"未知指令 @{t.value}", t))
                                 while (bad := self._lexer.peek(None)) is not None:
                                     self._lexer.next()
                                     if bad.type == TokenType.NEWLINE:
                                         break
-                    case TokenType.LITERAL | TokenType.LITERAL_STR:
-                        yield self._dialogue(self._lexer.next())
+                    case TokenType.LITERAL | TokenType.STR:
+                        yield self._dialogue(self._argument("缺少正文", dialogue=True))
                     case TokenType.NEWLINE:
                         self._lexer.next()
                     case _:
-                        raise ScriptSyntaxError(f"意外Token：{t.type}")
+                        raise self._error(f"意外 Token {t.type.name}")
             except ScriptSyntaxError as e:
-                logger.error(e)
-                self._lexer.next()
-            except StopIteration:
-                logger.error("脚本被意外截断")
+                logger.error("%s", e)
+                while (bad := self._lexer.peek(None)) is not None:
+                    self._lexer.next()
+                    if bad.type == TokenType.NEWLINE:
+                        break
