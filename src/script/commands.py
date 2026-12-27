@@ -207,6 +207,10 @@ class JumpCommand(Command):
         return f"JumpCommand({self.label!r})"
 
 
+class ContinueCommand(JumpCommand):
+    """替换旧版 @end 的续章跳转。目标必须属于追加的剧本后缀。"""
+
+
 class FlagCommand(Command):
     """设置布尔变量。"""
 

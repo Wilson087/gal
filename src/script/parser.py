@@ -21,6 +21,7 @@ from systems.files import ResourceFiles
 from .commands import (
     BGMCommand,
     ChoiceCommand,
+    ContinueCommand,
     Command,
     DialogueCommand,
     EndCommand,
@@ -832,6 +833,8 @@ class Parser:
                                 yield self._label()
                             case "jump":
                                 yield self._jump()
+                            case "continue":
+                                yield ContinueCommand(self._jump().label)
                             case "flag":
                                 yield self._flag()
                             case "if":

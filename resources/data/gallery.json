@@ -20,6 +20,20 @@
       "full": "images/两封信.png",
       "unlock_flag": "common_clear",
       "title": "给学海鸥的人"
+    },
+    {
+      "id": "boat_seen",
+      "thumbnail": "images/柠檬的余数.png",
+      "full": "images/柠檬的余数.png",
+      "unlock_flag": "boat_seen",
+      "title": "柠檬的余数"
+    },
+    {
+      "id": "phones_seen",
+      "thumbnail": "images/一人一边.png",
+      "full": "images/一人一边.png",
+      "unlock_flag": "phones_seen",
+      "title": "一人一边"
     }
   ]
 }

@@ -18,7 +18,9 @@
         "春信": "images/穹-春信.png",
         "认真": "images/春日野穹-校服-S-认真.png",
         "开心": "images/春日野穹-校服-S-开心.png",
-        "朗读": "images/春日野穹-校服-S-朗读.png"
+        "朗读": "images/春日野穹-校服-S-朗读.png",
+        "柠檬": "images/春日野穹-便服-S-柠檬.png",
+        "迟疑": "images/春日野穹-便服-S-迟疑.png"
       }
     },
     "mio": {
@@ -28,7 +30,9 @@
       "portraits": {
         "录音": "images/澪-录音.png",
         "落寞": "images/朝仓澪-校服-S-落寞.png",
-        "害羞": "images/朝仓澪-校服-S-害羞.png"
+        "害羞": "images/朝仓澪-校服-S-害羞.png",
+        "海风": "images/朝仓澪-便服-S-海风.png",
+        "想家": "images/朝仓澪-便服-S-想家.png"
       }
     }
   }

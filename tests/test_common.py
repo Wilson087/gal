@@ -58,10 +58,15 @@ def walk(decisions):
                 branch += 1
         if not exe.running:
             break
-    assert bus.ended and branch == 6
+    assert bus.ended and branch == 7
     assert exe.flags["common_clear"] and any("共通线完" in line for line in bus.lines)
-    route = ("sora", "mio")[decisions[-1]]
-    assert exe.flags[route+"_first_clear"] and ("穹篇", "澪篇")[decisions[-1]] in bus.lines[-1]
+    route = ("sora", "mio")[decisions[5]]
+    assert exe.flags[route+"_first_clear"] and exe.flags[route+"_second_clear"]
+    assert ("穹篇", "澪篇")[decisions[5]]+"第二封完" in bus.lines[-1]
+    choices = (("lemon_window", "lemon_detour"), ("ferry_recorded", "ferry_private"))
+    assert exe.flags[choices[decisions[5]][decisions[6]]]
+    assert sum(bool(exe.flags.get(k)) for pair in choices for k in pair) == 1
+    assert exe.flags[("boat_seen", "phones_seen")[decisions[5]]]
     assert ("mio_route" if route == "sora" else "sora_route") not in exe.flags
     for index, pair in enumerate([("told_sora", "trusted_mio"), ("share_ear", "sang_together"),
                                    ("kept_paper", "carried_bucket"), ("fresh_tape", "private_copy"),
@@ -75,7 +80,7 @@ def walk(decisions):
 
 
 def test_all_paths():
-    for decisions in product((0, 1), repeat=6):
+    for decisions in product((0, 1), repeat=7):
         walk(decisions)
 
 
@@ -103,7 +108,7 @@ def test_checkpoint_before_every_choice():
             seen += 1
         elif exe.checkpoint is not None:
             exe.on_dialogue_next()
-    assert seen == 6 and game.events.ended and exe.flags["common_clear"]
+    assert seen == 7 and game.events.ended and exe.flags["common_clear"]
 
 
 def test_assets():

@@ -16,6 +16,7 @@ from config import MAX_SCRIPT_ADVANCE
 from systems.files import ResourceFiles
 from .commands import (
     ChoiceCommand,
+    ContinueCommand,
     Command,
     DialogueCommand,
     EndCommand,
@@ -46,6 +47,7 @@ class ScriptExecutor:
         self._revision = self._flow = ""
         self._choices: dict[str, int] = {}
         self._dialogue_ids: dict[int, str] = {}
+        self._predecessor: tuple[int, str, str] | None = None
         self._pc: int = 0
         self._labels: dict[str, int] = {}
         self._current: Generator[None, None, None] | None = None
@@ -109,6 +111,17 @@ class ScriptExecutor:
 
         self._revision = digest(self._commands)
         self._flow = digest([c for c in self._commands if not isinstance(c, DialogueCommand)])
+        # 续章只允许将旧结束符换成跳转，并在文件尾追加正文。重建旧命令序列
+        # 后严格核对两份指纹，不能借此接受正文或原分支已经改变的旧档。
+        self._predecessor = None
+        links = {i: self._labels.get(c.label, -1) for i, c in enumerate(self._commands)
+                 if isinstance(c, ContinueCommand)}
+        if links:
+            cutoff = min(links.values())
+            if cutoff <= max(links):
+                raise ValueError("续章标签缺失或不在追加区")
+            old = [EndCommand() if i in links else c for i, c in enumerate(self._commands[:cutoff])]
+            self._predecessor = (cutoff, digest(old), digest([c for c in old if not isinstance(c, DialogueCommand)]))
         self._dialogue_ids.clear()
         counts: dict[str, int] = {}
         label = ""
@@ -116,7 +129,11 @@ class ScriptExecutor:
             if isinstance(command, LabelCommand):
                 label = command.label
             if isinstance(command, DialogueCommand):
-                key = json.dumps([self.filepath, self._revision, label, command.speaker, command.text])
+                # 未改动的前篇沿用原指纹，玩家无需重新读完共通线。
+                revision = self._revision
+                if self._predecessor and i < self._predecessor[0]:
+                    revision = self._predecessor[1]
+                key = json.dumps([self.filepath, revision, label, command.speaker, command.text])
                 counts[key] = counts.get(key, 0)+1
                 self._dialogue_ids[i] = hashlib.sha256(f"{key}/{counts[key]}".encode()).hexdigest()
 
@@ -174,6 +191,12 @@ class ScriptExecutor:
         """同版必须严格匹配。仅流程未变、编号唯一的选择可跨对白修订重定位。"""
         if not isinstance(saved, dict) or saved.get("index") != index:
             raise ValueError("存档位置与节点不符")
+        if self._predecessor:
+            cutoff, revision, flow = self._predecessor
+            if index < cutoff and saved.get("revision") == revision:
+                if saved == dict(self.identity(index), revision=revision, flow=flow):
+                    return index
+                raise ValueError("旧版续章检查点不匹配")
         if saved.get("revision") == self._revision:
             if saved == self.identity(index):
                 return index

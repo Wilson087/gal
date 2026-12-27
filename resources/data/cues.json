@@ -85,5 +85,71 @@
     "actor": "澪",
     "pose": "害羞",
     "delay": 0.3
+  },
+  "sora_seat": {
+    "actor": "穹",
+    "x": 0.55,
+    "duration": 0.68
+  },
+  "sora_close": {
+    "actor": "穹",
+    "x": 0.5,
+    "zoom": 1.095,
+    "y": -46,
+    "duration": 0.54
+  },
+  "sora_away": {
+    "actor": "穹",
+    "x": 0.57,
+    "zoom": 1,
+    "y": 0,
+    "duration": 0.5
+  },
+  "mio_sit": {
+    "actor": "澪",
+    "x": 0.55,
+    "duration": 0.62
+  },
+  "mio_sway": {
+    "actor": "澪",
+    "x": 0.52,
+    "y": -8,
+    "duration": 0.27
+  },
+  "mio_lean": {
+    "actor": "澪",
+    "x": 0.49,
+    "zoom": 1.1,
+    "y": -52,
+    "duration": 0.66
+  },
+  "paper_pause": {
+    "delay": 0.42
+  },
+  "recording_on": {
+    "label": "●   REC     /     往程"
+  },
+  "recording_off": {
+    "label": "Ⅱ     /     暂停录音"
+  },
+  "lemon_down": {
+    "actor": "穹",
+    "pose": "迟疑",
+    "delay": 0.38
+  },
+  "lemon_up": {
+    "actor": "穹",
+    "pose": "柠檬",
+    "delay": 0.28
+  },
+  "sea_down": {
+    "actor": "澪",
+    "pose": "想家",
+    "delay": 0.44
+  },
+  "sea_up": {
+    "actor": "澪",
+    "pose": "海风",
+    "delay": 0.3
   }
 }

@@ -66,6 +66,22 @@ def test_choice_identity():
             assert g._poses["穹"].pose == "校服-S" and restored.sprite.image.height == 522
             assert abs(restored.x+restored.sprite.width/2-center)<1
             assert abs(restored.sprite.height-height)<1
+            g._on_show(char="穹", pose="柠檬", position="right")
+            model = g._char_sprites["穹"]
+            initial_pose = model.snapshot()
+            assert g._mark("sora_close", False, False) == .54
+            model.update(.27)
+            halfway = model.snapshot()
+            model.update(.27)
+            end = model.snapshot()
+            assert abs(model.x + model.sprite.width/2 - 640) < 1 and model.y == -46
+            model.restore(halfway)
+            model.update(.27)
+            assert model.snapshot() == end
+            model.restore(initial_pose)
+            g._mark("sora_close", True, False)
+            assert model.snapshot() == end
+            g._settle()
             g._start_new_game()
             for _ in range(7):
                 g.update(.1)
@@ -261,9 +277,24 @@ def test_choice_identity():
                 g.start_skip(held=False)
                 for _ in range(500):
                     g.update(.15)
+                    if ui.choice.visible:
+                        break
+                assert ui.choice.visible and g.script_executor.flags[route+"_first_clear"]
+                assert g._scene_id == ("柠檬冰店", "新港渡轮")[direction]
+                g._story_action("quick_save", 0)
+                assert g._apply_save_data(g.quick_saves.load(0))
+                for _ in range(4):
+                    g.update(.1)
+                assert ui.choice.visible
+                ui.choice.handle_key(1)
+                ui.choice.handle_key(0)
+                g.start_skip(held=False)
+                for _ in range(500):
+                    g.update(.15)
                     if g.state.name == "TITLE":
                         break
-                assert g.state.name == "TITLE" and g.script_executor.flags[route+"_first_clear"]
+                assert g.state.name == "TITLE" and g.script_executor.flags[route+"_second_clear"]
+                assert g.flags[("boat_seen", "phones_seen")[direction]]
                 assert not g.script_executor.flags.get(("mio" if direction == 0 else "sora")+"_route")
             assert g._apply_save_data(saves[5])
             for _ in range(3):

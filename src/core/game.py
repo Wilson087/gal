@@ -81,7 +81,7 @@ class Game:
         self._poses: dict[str, CharEntry] = {}
         self._cues: dict[str, object] = {}
         self._line_stage: list[CharEntry] | None = None
-        self._moves: dict[str, float] = {}
+        self._moves: dict[str, tuple[float, float, float, int]] = {}
         self._muted_until = 0
         self._fade_duration = .42
         self._resuming = False
@@ -584,10 +584,13 @@ class Game:
                 if (actor := self._char_sprites.get(name)) is not None]
 
     def _settle(self) -> None:
-        for name, x in self._moves.items():
+        for name, (center, y, height, opacity) in self._moves.items():
             actor = self._char_sprites.get(name)
             if actor and actor.alive:
-                actor.set_position(x-actor.sprite.width/2, actor.y)
+                scale = height / actor.sprite.image.height
+                actor.scale_to(scale, 0)
+                actor.set_position(center-actor.sprite.image.width*scale/2, y)
+                actor.set_opacity(opacity)
         self._moves.clear()
 
     def _mark(self, name: str, instant: bool, muted: bool) -> float:
@@ -604,12 +607,24 @@ class Game:
         if isinstance(pose, str):
             self._on_pose(char, pose)
         actor = self._char_sprites.get(char)
-        x = cue.get("x")
         duration = 0.
-        if actor and isinstance(x, (int, float)):
-            self._moves[char] = self.config.width*min(1., max(0., x))
-            duration = 0. if instant else .38
-            actor.move_to(self._moves[char]-actor.sprite.width/2, actor.y, duration)
+        if actor and any(k in cue for k in ("x", "y", "zoom", "opacity")):
+            def number(key: str, default: float, low: float, high: float) -> float:
+                value = cue.get(key)
+                return min(high, max(low, value)) if isinstance(value, (float, int)) else default
+
+            # 统一用底边中心定位，移动和推近共享同一条缓动曲线。
+            img = actor.sprite.image
+            base = min(1., self.config.height*.935/img.height)
+            scale = base*number("zoom", actor.scale/base, .25, 2.)
+            x = number("x", (actor.x+img.width*actor.scale/2)/self.config.width, 0., 1.)*self.config.width
+            y = number("y", actor.y, -self.config.height, self.config.height)
+            opacity = round(number("opacity", actor.opacity, 0., 255.))
+            duration = 0. if instant else number("duration", .38, 0., 5.)
+            self._moves[char] = (x, y, img.height*scale, opacity)
+            actor.move_to(x-img.width*scale/2, y, duration)
+            actor.scale_to(scale, duration)
+            actor.fade_to(opacity, duration)
         if instant:
             return 0.
         delay = cue.get("delay", 0.)
@@ -763,6 +778,7 @@ class Game:
         if not char:
             return
         if char in self._char_sprites:
+            self._moves.pop(char, None)
             self._poses.pop(char, None)
             self.layers.remove_sprite(self._char_sprites.pop(char))
             logger.info("立绘已隐藏: %s", char)
@@ -867,7 +883,11 @@ class Game:
         self._unlock(self.script_executor.flags)
         logger.info("场景结束，返回标题画面")
         self._return_to_title()
-        if self.script_executor.flags.get("sora_first_clear"):
+        if self.script_executor.flags.get("sora_second_clear"):
+            self.main_menu.show_notice("穹篇第二封  ·  柠檬的余数")
+        elif self.script_executor.flags.get("mio_second_clear"):
+            self.main_menu.show_notice("澪篇第二封  ·  一人一边")
+        elif self.script_executor.flags.get("sora_first_clear"):
             self.main_menu.show_notice("穹篇第一封  ·  续借一次")
         elif self.script_executor.flags.get("mio_first_clear"):
             self.main_menu.show_notice("澪篇第一封  ·  空白的那一轨")

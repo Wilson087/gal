@@ -49,3 +49,24 @@ def test_performance_metadata_preserves_existing_v3(tmp_path):
     path.write_text(original, encoding="utf8")
     exe.load(str(path))
     assert exe.resolve_checkpoint(old["index"], old) == old["index"]
+
+
+def test_continuations_only_accept_exact_predecessor(tmp_path):
+    path = tmp_path / "route.ws"
+    exe = ScriptExecutor(SimpleNamespace(config=SimpleNamespace(debug=False)))
+    original = SCRIPT + '"另一封信"\n@end\n'
+    path.write_text(original, encoding="utf8")
+    exe.load(str(path))
+    previous_ids = exe._dialogue_ids.copy()
+    saved = [exe.identity(i) for i in range(len(exe._commands)) if exe.can_resume(i)]
+    expanded = original.replace("@end", "@continue first", 1).replace("@end", "@continue second")
+    expanded += '@label first\n"第一条线"\n@end\n@label second\n"第二条线"\n@end\n'
+    path.write_text(expanded, encoding="utf8")
+    exe.load(str(path))
+    assert all(exe._dialogue_ids[i] == key for i, key in previous_ids.items())
+    for entry in saved:
+        assert exe.resolve_checkpoint(entry["index"], entry) == entry["index"]
+    path.write_text(expanded.replace("另一封信", "改动过"), encoding="utf8")
+    exe.load(str(path))
+    with pytest.raises(ValueError):
+        exe.resolve_checkpoint(saved[-1]["index"], saved[-1])
