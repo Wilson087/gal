@@ -22,6 +22,7 @@
               {"type": "Panel", "style": {"x": 58, "y": 16, "width": 112, "height": 36, "radius": 16, "background": "#FFE5EE"}},
               {"type": "Panel", "visible": {"bind": "narrator"}, "style": {"x": 58, "y": 16, "width": 112, "height": 36, "radius": 16, "background": "#DDF3F4"}},
               {"type": "Label", "style": {"x": 58, "y": 16, "width": 112, "height": 36, "foreground": "#365771", "size": 13, "bold": true}, "props": {"text": {"bind": "speaker"}}},
+              {"type": "Button", "visible": {"bind": "replayable"}, "style": {"x": 856, "y": 16, "width": 146, "height": 42, "radius": 16, "size": 13, "bold": true, "background": "#E45285", "foreground": "#FFFFFF", "highlight": "#149BAF"}, "props": {"text": "回到选择"}, "events": {"click": "rewind"}},
               {"type": "Label", "style": {"x": 196, "y": 17, "width": 812, "height": "90%", "align": "left", "foreground": "#314667", "wrap": true}, "props": {"text": {"bind": "text"}, "font": {"bind": "font"}, "size": {"bind": "size"}}}
             ]
           }
@@ -31,7 +32,10 @@
         ]
       },
       {"type": "Label", "visible": {"bind": "empty"}, "style": {"y": 290, "height": 60, "foreground": "#52728F"}, "props": {"text": "阅读过的对白会显示在这里。"}},
-      {"type": "Label", "style": {"x": 50, "y": 575, "width": 660, "height": 44, "align": "left", "size": 12, "foreground": "#52728F"}, "props": {"text": "滚轮  /  ↑ ↓   滚动       Page Up  /  Page Down   翻页       Esc   返回"}},
+      {"type": "Button", "id": "older", "enabled": {"bind": "has_choices"}, "style": {"extends": "foot", "x": 48, "background": "#E1F2F5", "foreground": "#257786"}, "props": {"text": "上一处选择"}, "events": {"click": "older"}},
+      {"type": "Button", "id": "newer", "enabled": {"bind": "has_choices"}, "style": {"extends": "foot", "x": 206, "background": "#E1F2F5", "foreground": "#257786"}, "props": {"text": "下一处选择"}, "events": {"click": "newer"}},
+      {"type": "Label", "style": {"x": 366, "y": 575, "width": 155, "height": 44, "size": 12, "foreground": "#52728F"}, "props": {"text": {"bind": "counter"}}},
+      {"type": "Label", "style": {"x": 520, "y": 575, "width": 246, "height": 44, "size": 12, "foreground": "#52728F"}, "props": {"text": "← → 定位   ·   滚轮翻看"}},
       {"type": "Button", "style": {"extends": "foot", "x": 790, "background": "#E1F2F5", "foreground": "#257786"}, "props": {"text": "回到最早"}, "events": {"click": "earliest"}},
       {"type": "Button", "style": {"extends": "foot", "x": 954, "background": "#149BAF", "foreground": "#FFFFFF"}, "props": {"text": "回到最新"}, "events": {"click": "latest"}}
     ]

@@ -163,9 +163,9 @@ class ChoiceCommand(Command):
             {"text": text, "action": action, "label": label}
             for text, action, label in self.choices
         ]
-        game.events.emit("choice", options=choice_data)
-        
+        # 回看快照需要在通知界面时就能取得当前检查点。
         game.script_executor._waiting_choice = True
+        game.events.emit("choice", options=choice_data)
 
         yield  # 等待玩家选择，UI 回传后由 executor 处理跳转
 

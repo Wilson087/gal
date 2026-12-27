@@ -425,6 +425,20 @@ class TestBacklogViewer(_UIBase):
         viewer.hide()
         self.assertFalse(viewer.visible)
 
+    def test_rewind_default_layout(self):
+        viewer = BacklogViewer(self._mock_batch, self._mock_group, 1280, 720)
+        viewer.can_rewind = lambda i: i == 1
+        called = []
+        viewer.on_rewind = called.append
+        viewer.show([{"speaker": "穹", "text": "选吧。"}, {"kind": "choice", "text": "一起写节目单"}])
+        viewer.locate(-1)
+        self.assertFalse(called)
+        button = viewer.view.rows[1].children[-1]
+        b = button.bounds
+        viewer.handle_click(b.x+10, 720-b.y-10)
+        self.assertEqual(called, [1])
+        viewer.hide()
+
     def test_backlog_scroll_clamp(self) -> None:
         viewer = BacklogViewer(self._mock_batch, self._mock_group, 1280, 720)
         viewer.show([{"speaker": "A", "text": "短"}])

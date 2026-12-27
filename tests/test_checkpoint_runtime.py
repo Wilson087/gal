@@ -73,6 +73,7 @@ def test_choice_identity():
             dialogue = g.quick_saves.load(0)
             assert dialogue.extra_data["identity"]["kind"] == "dialogue"
             for i in range(6):
+                g.variable_bank["progress"] = {"step": i}
                 g.start_skip(held=False)
                 for _ in range(1000):
                     g.update(.15)
@@ -87,6 +88,67 @@ def test_choice_identity():
                 ui.choice.handle_key(1)
                 ui.choice.handle_key(0)
                 g.update(.1)
+            # 从个人线回到第三次选择。预览和取消均不改变执行器、历史与磁盘存档。
+            for _ in range(5):
+                g.update(.1)
+            g.variable_bank["future"] = 7
+            g.variable_bank["progress"]["step"] = 100
+            initial = g.script_executor
+            original = ui.dialog.history_with_current()
+            files = {p:p.read_bytes() for p in Path(root).rglob("slot_*.json")}
+            unlocks = g.flags.copy()
+            read_ids = g._read_ids.copy()
+            prefs = ui.settings.preferences.values.copy()
+            ui.backlog.show(original)
+            assert len(ui.backlog._choices) == 6
+            row = ui.backlog._choices[2]
+            for _ in range(4):
+                ui.backlog.locate(-1)
+                g.update(.1)
+            view = ui.backlog.view
+            assert view.first <= row
+            button = next(
+                c for c in view.rows[row-view.first].children if c.bindings.get("visible") == "replayable")
+            x, y = int(button.bounds.x+60), int(720-button.bounds.y-22)
+            g.on_click(x,y)
+            assert g.story_menu.mode == "rewind"
+            g.handle_escape()
+            assert ui.backlog.visible and g.script_executor is initial and ui.dialog.history_with_current() == original
+            point = g._rewinds[row]
+            position = point.line_index
+            point.line_index += 1
+            g.on_click(x,y)
+            g.on_click(720,285)
+            assert g.script_executor is initial and ui.backlog.visible and ui.dialog.history_with_current() == original
+            point.line_index = position
+            g.handle_escape()
+            with patch.object(g.resource_manager, "get_image", return_value=None):
+                g.on_click(x,y)
+                g.on_click(720,285)
+                assert g.script_executor is initial and ui.backlog.visible and g.story_menu.mode == "rewind_error"
+                g.handle_escape()
+            g.on_click(x,y)
+            g.on_click(720,285)
+            for _ in range(3):
+                g.update(.1)
+            assert ui.choice.visible and not ui.backlog.visible
+            assert g.script_executor.flags == saves[2].flags
+            assert g.script_executor.checkpoint == saves[2].line_index
+            assert g.variable_bank == {"progress": {"step": 2}}
+            assert g._scene_id == saves[2].background_id and g._track == saves[2].bgm_file
+            assert g._poses.keys() == {c.char_id for c in saves[2].characters_on_screen}
+            assert ui.dialog.history_with_current() == original[:row]
+            assert g.flags == unlocks and g._read_ids == read_ids and ui.settings.preferences.values == prefs
+            assert max(g._rewinds) == row and len(g._rewinds) == 3
+            assert files == {p:p.read_bytes() for p in Path(root).rglob("slot_*.json")}
+            ui.choice.handle_key(1)
+            ui.choice.handle_key(1)
+            ui.choice.handle_key(0)
+            for _ in range(4):
+                g.update(.1)
+            assert g.script_executor.flags["carried_bucket"] and "kept_paper" not in g.script_executor.flags
+            assert g._apply_save_data(saves[4])
+            assert not g._rewinds
             summaries = [g.story_menu.summary(s) for s in saves]
             assert len({s[:19] for s, _ in summaries}) == 6
             assert all(previous for _, previous in summaries)

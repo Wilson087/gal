@@ -17,6 +17,8 @@ if TYPE_CHECKING:
     from core.state import SaveData
 
 TITLES = {
+    "rewind": "回到选择   /   REPLAY",
+    "rewind_error": "无法重选   /   REPLAY",
     "about": "关于   /   ABOUT", "reset": "恢复默认   /   RESET",
     "quick_save": "快速保存   /   QUICK SAVE", "quick_load": "快速读取   /   QUICK LOAD",
     "save": "保存进度   /   SAVE", "load": "读取进度   /   LOAD",
@@ -191,11 +193,23 @@ class StoryMenu:
             grid.add(cell)
         return root
 
-    def _confirmation(self, message: str) -> Component:
+    def preview_rewind(self, row: int, data: SaveData) -> None:
+        summary, previous = self.summary(data)
+        self.close()
+        self.mode = "rewind"
+        self._rewind_row = row
+        root = self._confirmation(_excerpt(summary, 22), _excerpt(previous, 36))
+        self.ui.show(root, self._canvas)
+
+    def _confirmation(self, message: str, context: str = "") -> Component:
         from .slots_default import default_confirm
         info = warning = ""
-        about = self.mode == "about"
-        if self.confirm is not None:
+        about = self.mode in ("about", "rewind_error")
+        if self.mode == "rewind":
+            question = "回到「" + message + "」？"
+            info = context or "回到该选择出现之前"
+            warning = "将舍弃此后的本周目进度，手动档和快速档不受影响。"
+        elif self.confirm is not None:
             slot = self.confirm
             data = self.saves.load(slot)
             info = "此存档无法读取"
@@ -216,7 +230,7 @@ class StoryMenu:
             question = message if about else QUESTIONS[self.mode]
         values = dict(title=TITLES["delete" if self.deleting else self.mode],
                       question=question, info=info, warning=warning, about=about,
-                      prompt=not about, caption="确认删除" if self.deleting else "确定",
+                      prompt=not about, caption="确认删除" if self.deleting else "确认重选" if self.mode == "rewind" else "确定",
                       deleting=self.deleting, normal=not (self.deleting or about),
                       detailed=bool(info), simple=not info)
         return (self.ui.load(self._confirm_layout, **values) if self._confirm_layout
@@ -245,9 +259,9 @@ class StoryMenu:
             if self.deleting:
                 self._delete(self.confirm)
                 return
-        elif self.mode in ("about", "save", "load"):
+        elif self.mode in ("about", "rewind_error", "save", "load"):
             return
-        self.action(self.mode, self.confirm or 0)
+        self.action(self.mode, self._rewind_row if self.mode == "rewind" else self.confirm or 0)
 
     def _delete(self, slot: int) -> None:
         if not self.saves.delete(slot):

@@ -152,6 +152,19 @@ class AudioManager:
             logger.error("BGM 播放失败", exc_info=True)
             return False
 
+    def bgm_position(self) -> float:
+        p = self._bgm_player
+        return p.time if p is not None and p.source is not None else 0.
+
+    def restore_bgm_position(self, seconds: float) -> None:
+        p = self._bgm_player
+        if p is not None and p.source is not None and seconds > 0:
+            try:
+                p.seek(seconds)
+            except Exception:
+                logger.warning("配乐无法定位，改从头播放", exc_info=True)
+                p.play()
+
     def music_progress(self) -> float | None:
         player = self._bgm_player
         if player is None or player.source is None:

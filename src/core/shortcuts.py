@@ -89,6 +89,10 @@ def dispatch(game: Game, symbol: int, modifiers: int) -> None:
     if ui.backlog.visible:
         if action == "history":
             ui.backlog.hide()
+        elif symbol in (key.LEFT, key.RIGHT):
+            ui.backlog.locate(-1 if symbol == key.LEFT else 1)
+        elif symbol in (key.ENTER, key.NUM_ENTER):
+            ui.backlog.confirm_preview()
         elif symbol in (key.HOME, key.END):
             ui.backlog.jump(symbol == key.END)
         elif symbol in (key.PAGEUP, key.PAGEDOWN):

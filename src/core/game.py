@@ -22,6 +22,8 @@ Game — 引擎中枢
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
+from dataclasses import replace
 import json
 from .state import SaveData, CharEntry
 from pathlib import Path
@@ -56,6 +58,7 @@ class Game:
         self.flags: dict[str, bool] = {}
         self._read_path = Path(config.save_path) / "read.json"
         self._read_ids: set[str] = set()
+        self._rewinds: dict[int, SaveData] = {}
         try:
             read_ids = json.loads(self._read_path.read_text(encoding="utf8"))
             if isinstance(read_ids, list):
@@ -274,6 +277,8 @@ class Game:
             self.resource_manager, self.config.dialogue_layout, register_ui)
         self.ui_manager.choice.configure(
             self.resource_manager, self.config.choices_layout, register_ui)
+        self.ui_manager.backlog.can_rewind = self._rewinds.__contains__
+        self.ui_manager.backlog.on_rewind = self._preview_rewind
         self.ui_manager.backlog.configure(
             self.resource_manager, self.config.backlog_layout, register_ui)
         self.ui_manager.settings.configure(
@@ -681,12 +686,18 @@ class Game:
             self._track = track
             self.audio.stop_bgm(fade_out=.65)
             return
+        source = self._open_bgm(track)
+        if source is not None and self.audio.play_bgm(source, volume=0.7, crossfade=0.5):
+            self._track = track
+            return
+        logger.warning("BGM 未找到或无法播放: %s", track)
+
+    def _open_bgm(self, track: str) -> pyglet.media.Source | None:
         for path in (f"bgm/{track}.ogg", f"bgm/{track}.mp3", f"bgm/{track}.wav", f"audio/{track}.ogg"):
             source = self.resource_manager.open_music(path)
-            if source is not None and self.audio.play_bgm(source, volume=0.7, crossfade=0.5):
-                self._track = track
-                return
-        logger.warning("BGM 未找到或无法播放: %s", track)
+            if source is not None:
+                return source
+        return None
 
     def _on_pose(self, char: str, pose: str) -> None:
         """只更换在场角色的差分，保持站位，避免读档时重复播放。"""
@@ -798,6 +809,21 @@ class Game:
         self.fast_forward = False
         self._settle()
         self._line_stage = None
+        exe = self.script_executor
+        if exe.checkpoint is not None:
+            try:
+                identity = exe.identity(exe.checkpoint)
+            except ValueError:
+                logger.warning("无效选择点，跳过本次回退快照", exc_info=True)
+            else:
+                # 历史是当前路径的追加序列，只记长度，避免每个快照复制整份历史。
+                length = len(self.ui_manager.dialog.history_with_current())
+                self._rewinds[length] = SaveData(
+                    script_file=exe.filepath, line_index=exe.checkpoint, flags=exe.flags.copy(),
+                    background_id=self._scene_id, characters_on_screen=self._stage_entries(),
+                    bgm_file=self._track, extra_data=dict(identity=identity, checkpoint=True,
+                        preview="分支选择", bgm_position=self.audio.bgm_position(),
+                        variables=deepcopy(self.variable_bank)))
         self.ui_manager.choice.show(choices)
 
     def _on_choice_selected(self, **kwargs: Any) -> None:
@@ -857,6 +883,7 @@ class Game:
             return
         if self.main_menu is not None:
             self.main_menu.hide()
+        self._rewinds.clear()
         self._char_sprites.clear()
         self.ui_manager.reset_story()
         self.variable_bank.clear()
@@ -923,6 +950,7 @@ class Game:
 
     def _return_to_title(self) -> None:
         """返回标题画面。"""
+        self._rewinds.clear()
         self._save_read()
         if self.script_executor is not None and self.script_executor.running:
             self.script_executor.running = False
@@ -999,8 +1027,32 @@ class Game:
         else:
             self.story_menu.show(mode)
 
+    def _rewind_data(self, row: int) -> SaveData | None:
+        point = self._rewinds.get(row)
+        history = self.ui_manager.dialog.history_with_current()
+        if point is None or row >= len(history) or history[row].get("kind") != "choice":
+            return None
+        return replace(point, dialogue_history=history[:row])
+
+    def _preview_rewind(self, row: int) -> None:
+        if self.story_menu.mode or not self.ui_manager.backlog.visible:
+            return
+        data = self._rewind_data(row)
+        if data is not None:
+            self.story_menu.preview_rewind(row, data)
+
     def _story_action(self, mode: str, slot: int) -> None:
         menu = self.story_menu
+        if mode == "rewind":
+            data = self._rewind_data(slot)
+            if data is None or not self._apply_save_data(data, rewind=True):
+                menu.show("rewind_error", message="无法恢复此选择，原进度已保留。")
+                return
+            for index in list(self._rewinds):
+                if index >= slot:
+                    del self._rewinds[index]
+            menu.close()
+            return
         if mode == "reset":
             menu.close()
             self.ui_manager.settings.reset_defaults()
@@ -1070,9 +1122,10 @@ class Game:
             return
         menu.close()
 
-    def _apply_save_data(self, data: SaveData) -> bool:
+    def _apply_save_data(self, data: SaveData, *, rewind: bool = False) -> bool:
         from script.executor import ScriptExecutor
         from script.commands import ChoiceCommand
+        music = None
         candidate = ScriptExecutor(self, resources=self.resource_manager)
         try:
             candidate.load(data.script_file)
@@ -1081,6 +1134,22 @@ class Game:
             if data.version == 3:
                 index = candidate.resolve_checkpoint(data.line_index, data.extra_data.get("identity"))
                 candidate.resume_at(index, data.flags)
+                if rewind:
+                    if not isinstance(candidate.current_command, ChoiceCommand):
+                        return False
+                    scene = data.background_id
+                    if scene and not any(self.resource_manager.get_image(path) is not None
+                                         for path in (f"images/{scene}.png", f"images/bg/{scene}.png")):
+                        return False
+                    for portrait in data.characters_on_screen:
+                        path = self._portrait_files.get((portrait.char_id, portrait.pose),
+                                                        f"images/{portrait.char_id}-{portrait.pose}.png")
+                        if self.resource_manager.get_image(path) is None:
+                            return False
+                    if data.bgm_file and data.bgm_file != "静默":
+                        music = self._open_bgm(data.bgm_file)
+                        if music is None or not self.audio.play_bgm(music, volume=.7):
+                            return False
             elif data.extra_data.get("checkpoint"):
                 candidate.resume_at(data.line_index, data.flags)
                 text = getattr(candidate.current_command, "text", "分支选择")
@@ -1095,6 +1164,9 @@ class Game:
                     return False
         except (OSError, ValueError, SyntaxError):
             return False
+        if not rewind:
+            self._rewinds.clear()
+        self.fast_forward = self.skip_held = False
         if data.version < 3:
             self.notify("旧存档无法完整核对剧情位置")
         self.events.off(Event.DIALOGUE_NEXT, self.script_executor.on_dialogue_next)
@@ -1110,13 +1182,15 @@ class Game:
         self.main_menu.hide()
         self.ui_manager.reset_story(data.dialogue_history)
         self.audio.stop_voice()
-        self.audio.stop_bgm()
+        if music is None:
+            self.audio.stop_bgm()
         self.layers.clear_all()
         self._char_sprites.clear()
         self._poses.clear()
         self._track = self._scene_id = ""
         self.variable_bank.clear()
-        self.variable_bank.update(data.vars)
+        variables = data.extra_data.get("variables") if rewind else None
+        self.variable_bank.update(deepcopy(variables) if isinstance(variables, dict) else data.vars)
         self._unlock(data.flags)
         self.state = GameState.NOVEL
         if data.background_id:
@@ -1130,8 +1204,15 @@ class Game:
                 actor.set_opacity(entry.opacity)
                 actor.restore(entry.transform)
         if data.bgm_file:
-            self._on_bgm(track=data.bgm_file)
-        if isinstance(candidate.current_command, ChoiceCommand) and data.dialogue_history:
+            if music is not None:
+                self._track = data.bgm_file
+            else:
+                self._on_bgm(track=data.bgm_file)
+            position = data.extra_data.get("bgm_position")
+            if rewind and isinstance(position, (float, int)):
+                self.audio.restore_bgm_position(position)
+        if (isinstance(candidate.current_command, ChoiceCommand) and data.dialogue_history
+                and data.dialogue_history[-1].get("kind") != "choice"):
             last = data.dialogue_history[-1]
             self.ui_manager.dialog.reset(data.dialogue_history[:-1])
             self.ui_manager.dialog.show_text(last["speaker"], last["text"])
